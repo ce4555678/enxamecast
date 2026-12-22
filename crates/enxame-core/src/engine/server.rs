@@ -1,5 +1,5 @@
-//! Servidor HTTP local que entrega o vídeo ao VLC, com suporte a `Range`
-//! (é assim que o VLC pula para outro ponto do vídeo).
+//! Servidor HTTP local que entrega o vídeo ao player e ao FFmpeg, com suporte a `Range`
+//! (é assim que eles pulam para outro ponto do vídeo).
 //!
 //! Também entrega o vídeo convertido pelo FFmpeg para o `<video>` do app
 //! (rota `/t/...`, ver [`crate::transcode`]).

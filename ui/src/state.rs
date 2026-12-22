@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use enxame_shared::{Library, PlaybackSession, PlayerStatus, RecentTorrent};
+use enxame_shared::{Library, RecentTorrent};
 use leptos::{prelude::*, task::spawn_local};
 use wasm_bindgen::{prelude::*, JsCast};
 
@@ -33,8 +33,8 @@ pub struct Store {
     pub view: RwSignal<View>,
     pub libraries: RwSignal<Vec<Library>>,
     pub recent: RwSignal<Vec<RecentTorrent>>,
-    pub playing: RwSignal<Option<PlaybackSession>>,
-    pub player_status: RwSignal<Option<PlayerStatus>>,
+    /// Tela de onde o player foi aberto (o botão "voltar" volta para ela).
+    pub player_back: RwSignal<View>,
     pub toast: RwSignal<Option<Toast>>,
     pub info: RwSignal<Option<AppInfo>>,
     pub lang: RwSignal<Lang>,
@@ -49,8 +49,7 @@ impl Store {
             view: RwSignal::new(View::Home),
             libraries: RwSignal::new(Vec::new()),
             recent: RwSignal::new(Vec::new()),
-            playing: RwSignal::new(None),
-            player_status: RwSignal::new(None),
+            player_back: RwSignal::new(View::Home),
             toast: RwSignal::new(None),
             info: RwSignal::new(None),
             lang: RwSignal::new(Lang::load()),
@@ -149,21 +148,6 @@ impl Store {
         spawn_local(async move {
             if let Ok(r) = api::recent_torrents().await {
                 self.recent.set(r);
-            }
-        });
-    }
-
-    /// Abre um vídeo no VLC.
-    pub fn play(self, info_hash: String, file_index: usize, title: Option<String>) {
-        self.notify(self.tu().opening_in_vlc);
-        spawn_local(async move {
-            match api::play(&info_hash, file_index, title.as_deref()).await {
-                Ok(session) => {
-                    self.player_status.set(None);
-                    self.playing.set(Some(session));
-                    self.reload_recent();
-                }
-                Err(e) => self.error(e),
             }
         });
     }

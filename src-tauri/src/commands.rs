@@ -4,17 +4,16 @@
 //! então as mensagens são em português.
 
 use enxame_shared::{preferred_subtitle, tr};
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{path::PathBuf, time::Duration};
 
 use enxame_core::{
-    engine::{info_from_torrent_bytes, ActiveTorrent},
+    engine::info_from_torrent_bytes,
     library_io,
     magnet::{parse_input, ParsedMagnet},
-    player::{find_vlc, VlcProcess},
     artwork, subcues, subtitles, transcode,
 };
 use enxame_shared::{
-    ImportReport, Library, LibraryItem, MediaMeta, PlaybackSession, RecentTorrent,
+    ImportReport, Library, LibraryItem, MediaMeta, RecentTorrent,
     Settings, StreamStats, SubtitleCues, SubtitleTrack, TorrentInfo, WebAudioTrack, WebPlayback,
     WebSubtitleTrack, APP_NAME, LIBRARY_EXTENSION,
 };
@@ -50,17 +49,14 @@ pub struct AppInfo {
     name: &'static str,
     version: &'static str,
     db_path: String,
-    vlc_path: Option<String>,
 }
 
 #[tauri::command]
 pub fn app_info(state: State<'_, AppState>) -> CmdResult<AppInfo> {
-    let settings = state.db.settings().map_err(anyerr)?;
     Ok(AppInfo {
         name: APP_NAME,
         version: env!("CARGO_PKG_VERSION"),
         db_path: state.db_path.display().to_string(),
-        vlc_path: find_vlc(&settings.vlc_path).map(|p| p.display().to_string()),
     })
 }
 
@@ -118,179 +114,12 @@ pub fn forget_torrent(state: State<'_, AppState>, info_hash: String) -> CmdResul
     state.db.forget_torrent(&info_hash).map_err(anyerr)
 }
 
-/// Abre o vídeo no VLC.
-#[tauri::command]
-pub async fn play(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    info_hash: String,
-    file_index: usize,
-    title: Option<String>,
-) -> CmdResult<PlaybackSession> {
-    let settings = state.db.settings().map_err(anyerr)?;
-    let Some(vlc) = find_vlc(&settings.vlc_path) else {
-        return Err(if settings.vlc_path.trim().is_empty() {
-            tr!(
-                "Não achei o VLC neste computador. Instale pelo site videolan.org ou informe o caminho dele nas Configurações.",
-                "VLC was not found on this computer. Install it from videolan.org or enter its path in Settings.",
-                "No se encontró VLC en esta computadora. Instálalo desde videolan.org o indica su ruta en Configuración."
-            )
-        } else {
-            tr!(
-                "Não achei o VLC em {}. Confira o caminho nas Configurações.",
-                "VLC was not found at {}. Check the path in Settings.",
-                "No se encontró VLC en {}. Revisa la ruta en Configuración.",
-                settings.vlc_path
-            )
-        });
-    };
-
-    let stored = state
-        .db
-        .get_torrent(&info_hash)
-        .map_err(anyerr)?
-        .ok_or_else(|| tr!("Torrent não encontrado.", "Torrent not found.", "Torrent no encontrado."))?;
-    let magnet = parse_input(&stored.info.magnet)
-        .or_else(|_| parse_input(&info_hash))
-        .map_err(anyerr)?;
-    let (info, bytes) = ensure_metadata(&state, &magnet).await?;
-    let file = info
-        .files
-        .get(file_index)
-        .cloned()
-        .ok_or_else(|| tr!("Esse arquivo não existe no torrent.", "This file does not exist in the torrent.", "Este archivo no existe en el torrent."))?;
-
-    let torrent = state
-        .engine
-        .activate(&info, &bytes, magnet.trackers.clone())
-        .await
-        .map_err(anyerr)?;
-    torrent.keep_alive();
-    state.db.touch_torrent(&info_hash).map_err(anyerr)?;
-
-    let url = state.server.url(&info_hash, file_index, &file.name);
-    let resume_at = state
-        .db
-        .resume_position(&info_hash, file_index)
-        .map_err(anyerr)?;
-    let title = title
-        .filter(|t| !t.trim().is_empty())
-        .unwrap_or_else(|| file.name.clone());
-
-    let subs = prepare_subtitles(&state, &torrent, &info, file_index).await;
-
-    // Um vídeo por vez: fecha o VLC anterior.
-    state.playback.stop(&state).await;
-    let process = VlcProcess::launch(&vlc, &url, &title, resume_at, subs.first.as_deref())
-        .await
-        .map_err(anyerr)?;
-    let session = PlaybackSession {
-        info_hash,
-        file_index,
-        title,
-        size: file.size,
-        url,
-        resume_at,
-    };
-    state
-        .playback
-        .start(app, session.clone(), process, subs.dir, subs.pending)
-        .await;
-    Ok(session)
-}
-
-/// Quanto esperar pela legenda preferida antes de abrir o VLC.
-const PREFERRED_SUBTITLE_WAIT: Duration = Duration::from_secs(8);
-/// Limite para cada uma das outras legendas, baixadas com o vídeo já tocando.
-const OTHER_SUBTITLE_WAIT: Duration = Duration::from_secs(120);
-
-struct PreparedSubtitles {
-    /// Pasta temporária da sessão (apagada quando o VLC fecha).
-    dir: Option<PathBuf>,
-    /// Legenda que abre já ativa (`--sub-file`).
-    first: Option<PathBuf>,
-    /// As demais, entregues ao VLC quando terminarem de baixar.
-    pending: Option<tokio::sync::oneshot::Receiver<Vec<PathBuf>>>,
-}
-
 fn subtitle_lang() -> &'static str {
     match enxame_shared::lang::current() {
         enxame_shared::lang::Lang::Pt => "pt-BR",
         enxame_shared::lang::Lang::Es => "es",
         enxame_shared::lang::Lang::En => "en",
     }
-}
-
-/// Baixa a legenda preferida (com tempo curto) e deixa as outras baixando em segundo plano.
-async fn prepare_subtitles(
-    state: &AppState,
-    torrent: &Arc<ActiveTorrent>,
-    info: &TorrentInfo,
-    file_index: usize,
-) -> PreparedSubtitles {
-    let mut out = PreparedSubtitles {
-        dir: None,
-        first: None,
-        pending: None,
-    };
-    let mut rest = info.subtitles_for(file_index);
-    if rest.is_empty() {
-        return out;
-    }
-    let dir = match subtitles::new_session_dir() {
-        Ok(d) => d,
-        Err(e) => {
-            tracing::warn!("sem pasta para as legendas: {e:#}");
-            return out;
-        }
-    };
-    if let Some(i) = preferred_subtitle(&rest, subtitle_lang()) {
-        let track = rest.remove(i);
-        match tokio::time::timeout(
-            PREFERRED_SUBTITLE_WAIT,
-            subtitles::stage(&state.engine, torrent, &track, &dir),
-        )
-        .await
-        {
-            Ok(Ok(path)) => out.first = Some(path),
-            Ok(Err(e)) => {
-                tracing::warn!(file = track.file_index, "legenda falhou: {e:#}");
-                rest.insert(0, track);
-            }
-            Err(_) => {
-                tracing::info!(file = track.file_index, "legenda demorou; vai para o menu do VLC");
-                rest.insert(0, track);
-            }
-        }
-    }
-    if !rest.is_empty() {
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let engine = state.engine.clone();
-        let torrent = torrent.clone();
-        let session_dir = dir.clone();
-        tauri::async_runtime::spawn(async move {
-            let mut paths = Vec::new();
-            for track in rest {
-                match tokio::time::timeout(
-                    OTHER_SUBTITLE_WAIT,
-                    subtitles::stage(&engine, &torrent, &track, &session_dir),
-                )
-                .await
-                {
-                    Ok(Ok(p)) => paths.push(p),
-                    Ok(Err(e)) => tracing::warn!(file = track.file_index, "legenda falhou: {e:#}"),
-                    Err(_) => tracing::warn!(file = track.file_index, "legenda não baixou a tempo"),
-                }
-                if tx.is_closed() {
-                    return; // o VLC já fechou
-                }
-            }
-            let _ = tx.send(paths);
-        });
-        out.pending = Some(rx);
-    }
-    out.dir = Some(dir);
-    out
 }
 
 // ---------- player embutido (FFmpeg + <video>) ----------
@@ -407,7 +236,7 @@ fn web_subtitles(
         .into_iter()
         .filter(|t| {
             let name = info.files.get(t.file_index).map(|f| f.name.to_ascii_lowercase());
-            // .sub/.idx são imagens (VobSub): ficam só para o VLC.
+            // .sub/.idx são imagens (VobSub): o player só mostra legenda em texto.
             !name.is_some_and(|n| n.ends_with(".sub") || n.ends_with(".idx"))
         })
         .map(|t| WebSubtitleTrack {
@@ -751,17 +580,6 @@ pub fn media_backdrop(
         .media_backdrop(&info_hash, file_index)
         .map_err(anyerr)?
         .map(|b| enxame_core::db::avif_data_url(&b)))
-}
-
-#[tauri::command]
-pub async fn stop_playback(state: State<'_, AppState>) -> CmdResult<()> {
-    state.playback.stop(&state).await;
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn current_playback(state: State<'_, AppState>) -> CmdResult<Option<PlaybackSession>> {
-    Ok(state.playback.current().await)
 }
 
 #[tauri::command]

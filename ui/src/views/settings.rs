@@ -11,12 +11,10 @@ use crate::{
 pub fn SettingsView() -> impl IntoView {
     let store = use_store();
     let buffer = RwSignal::new(enxame_shared::DEFAULT_BUFFER_MB);
-    let vlc = RwSignal::new(String::new());
     let share = RwSignal::new(true);
     let upload_limit = RwSignal::new(enxame_shared::DEFAULT_UPLOAD_LIMIT_KBPS);
     let apply = move |s: Settings| {
         buffer.set(s.buffer_mb);
-        vlc.set(s.vlc_path);
         share.set(s.share_while_watching);
         upload_limit.set(s.upload_limit_kbps);
     };
@@ -29,7 +27,6 @@ pub fn SettingsView() -> impl IntoView {
     let save = move || {
         let s = Settings {
             buffer_mb: buffer.get_untracked(),
-            vlc_path: vlc.get_untracked(),
             share_while_watching: share.get_untracked(),
             upload_limit_kbps: upload_limit.get_untracked(),
         };
@@ -37,9 +34,6 @@ pub fn SettingsView() -> impl IntoView {
             match api::save_settings(&s).await {
                 Ok(saved) => {
                     apply(saved);
-                    if let Ok(info) = api::app_info().await {
-                        store.info.set(Some(info));
-                    }
                     store.notify(store.tu().settings_saved);
                 }
                 Err(e) => store.error(e),
@@ -104,23 +98,6 @@ pub fn SettingsView() -> impl IntoView {
                         </select>
                     </label>
                 </div>
-                <label class="field">
-                    <span class="field-label">{move || store.t().vlc_path}</span>
-                    <input
-                        placeholder=move || store.t().vlc_path_placeholder
-                        prop:value=move || vlc.get()
-                        on:input=move |ev| vlc.set(event_target_value(&ev))
-                    />
-                    <span class="muted small">
-                        {move || {
-                            let t = store.t();
-                            match store.info.get().and_then(|i| i.vlc_path) {
-                                Some(p) => (t.vlc_found)(&p),
-                                None => t.vlc_not_found.to_string(),
-                            }
-                        }}
-                    </span>
-                </label>
                 <button class="btn primary" type="submit">{move || store.t().save}</button>
             </form>
             <details class="terms-details">

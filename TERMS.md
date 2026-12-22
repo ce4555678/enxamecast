@@ -6,7 +6,7 @@ Enxamecast is a neutral tool for watching videos distributed over the BitTorrent
 
 ## What Enxamecast is
 
-- A program that opens magnet links you provide yourself, shows the videos in the torrent and plays the video in VLC while it arrives.
+- A program that opens magnet links you provide yourself, shows the videos in the torrent and plays the video in its own window while it arrives.
 - An organizer for personal libraries, stored in a SQLite database on your computer, which you can export and share.
 
 ## What Enxamecast is not

@@ -1,9 +1,7 @@
 //! Testa o motor sem a interface: abre um magnet, mostra os vídeos e lê o
-//! começo do primeiro (ou do escolhido) pelo servidor local, como o VLC faria.
+//! começo do primeiro (ou do escolhido) pelo servidor local, como o player faria.
 //!
 //!   cargo run -p enxame-core --example tocar -- "magnet:?xt=..." [índice] [MB]
-//!
-//! Com `--vlc` no fim, abre o vídeo no VLC em vez de só ler os bytes.
 
 use std::{
     sync::Arc,
@@ -15,7 +13,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use enxame_core::{
     engine::{server::StreamServer, Engine, EngineConfig},
     magnet::parse_input,
-    player::{find_vlc, VlcProcess},
 };
 
 #[tokio::main]
@@ -23,7 +20,6 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber_init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let magnet = parse_input(args.first().map(String::as_str).unwrap_or(""))?;
-    let use_vlc = args.iter().any(|a| a == "--vlc");
     let nums: Vec<&String> = args
         .iter()
         .skip(1)
@@ -71,33 +67,14 @@ async fn main() -> anyhow::Result<()> {
     let url = server.url(&resolved.info.info_hash, file.index, &file.name);
     println!("Vídeo: {}\nEndereço local: {url}", file.name);
 
-    if use_vlc {
-        let vlc = find_vlc("").ok_or_else(|| anyhow::anyhow!("VLC não encontrado"))?;
-        let mut p = VlcProcess::launch(&vlc, &url, &file.name, None, None).await?;
-        while p.is_running() {
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            torrent.keep_alive();
-            if let Ok(s) = p.status().await {
-                let st = engine.stats(&resolved.info.info_hash, file.index);
-                println!(
-                    "{} {:.0}s/{:.0}s · {} peers · buffer {}",
-                    s.state,
-                    s.position_sec,
-                    s.length_sec,
-                    st.peers,
-                    enxame_shared::human_bytes(st.buffer_used)
-                );
-            }
-        }
-    } else {
-        let want = (mb * 1024 * 1024).min(file.size);
-        ler_pelo_servidor(&engine, &resolved.info.info_hash, file.index, &url, want).await?;
-    }
+    let want = (mb * 1024 * 1024).min(file.size);
+    ler_pelo_servidor(&engine, &resolved.info.info_hash, file.index, &url, want).await?;
+    drop(torrent);
     engine.shutdown().await;
     Ok(())
 }
 
-/// Pede os primeiros `want` bytes ao servidor local, como o VLC faz (HTTP com
+/// Pede os primeiros `want` bytes ao servidor local, como o player faz (HTTP com
 /// `Range`), e confere a resposta: status, tamanho, tempo até o primeiro byte
 /// e se o começo do arquivo parece um vídeo de verdade.
 async fn ler_pelo_servidor(

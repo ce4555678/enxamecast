@@ -1,9 +1,8 @@
-use enxame_shared::{PlaybackSession, PlayerStatus};
 use leptos::{prelude::*, task::spawn_local};
 
 use crate::{
     api,
-    components::{now_playing::NowPlaying, sidebar::Sidebar, terms::TermsGate},
+    components::{sidebar::Sidebar, terms::TermsGate},
     state::{Store, View},
     views::{
         home::Home, library::LibraryView, player::PlayerView, settings::SettingsView,
@@ -17,17 +16,12 @@ pub fn App() -> impl IntoView {
     provide_context(store);
     store.lang.get_untracked().apply_to_document();
 
-    // Carga inicial e eventos do VLC.
+    // Carga inicial e eventos do backend.
     spawn_local(async move {
         let _ = api::set_language(store.lang.get_untracked().code()).await;
         if let Ok(info) = api::app_info().await {
             store.info.set(Some(info));
         }
-        if let Ok(p) = api::current_playback().await {
-            store.playing.set(p);
-        }
-        api::listen::<PlayerStatus>("player-status", move |s| store.player_status.set(Some(s)))
-            .await;
         // Falas da legenda do player embutido (só as do pedido atual).
         api::listen::<enxame_shared::SubtitleCues>("subtitle-cues", move |c| {
             if c.session != store.sub_session.get_untracked() {
@@ -38,13 +32,6 @@ pub fn App() -> impl IntoView {
             }
             if let Some(e) = c.error {
                 store.error(e);
-            }
-        })
-        .await;
-        api::listen::<PlaybackSession>("player-closed", move |s| {
-            if store.playing.get_untracked().as_ref() == Some(&s) {
-                store.playing.set(None);
-                store.player_status.set(None);
             }
         })
         .await;
@@ -64,7 +51,6 @@ pub fn App() -> impl IntoView {
                     View::Player(hash, idx, title) => view! { <PlayerView info_hash=hash file_index=idx title=title/> }.into_any(),
                 }}
             </main>
-            <NowPlaying/>
             <TermsGate/>
             {move || store.toast.get().map(|t| view! {
                 <div class="toast" class:toast-error=t.error role="status" on:click=move |_| store.toast.set(None)>

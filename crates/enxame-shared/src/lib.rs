@@ -103,30 +103,6 @@ pub struct LibraryItem {
     pub added_at: String,
 }
 
-/// Um vídeo tocando no VLC.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct PlaybackSession {
-    pub info_hash: String,
-    pub file_index: usize,
-    pub title: String,
-    pub size: u64,
-    /// Endereço local do vídeo (dá para abrir em qualquer player).
-    pub url: String,
-    /// Posição de onde começou, em segundos (continuação da última vez).
-    pub resume_at: Option<f64>,
-}
-
-/// Situação do VLC enquanto toca.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct PlayerStatus {
-    pub running: bool,
-    pub state: String,
-    pub position_sec: f64,
-    pub length_sec: f64,
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamStats {
@@ -184,8 +160,6 @@ impl StreamStats {
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub buffer_mb: u64,
-    /// Caminho do VLC. Vazio: procura nos lugares de instalação comuns.
-    pub vlc_path: String,
     /// Envia para outros peers os trechos que estão na memória enquanto o vídeo toca.
     #[serde(default = "default_true")]
     pub share_while_watching: bool,
@@ -206,7 +180,6 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             buffer_mb: DEFAULT_BUFFER_MB,
-            vlc_path: String::new(),
             share_while_watching: true,
             upload_limit_kbps: DEFAULT_UPLOAD_LIMIT_KBPS,
         }

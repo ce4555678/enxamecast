@@ -1,7 +1,6 @@
 //! App Tauri do Enxamecast: liga a interface (Leptos) ao motor (`enxame-core`).
 
 mod commands;
-mod playback;
 
 use std::sync::Arc;
 
@@ -15,7 +14,6 @@ pub struct AppState {
     pub db: Arc<Db>,
     pub engine: Arc<Engine>,
     pub server: StreamServer,
-    pub playback: playback::PlaybackManager,
     pub db_path: std::path::PathBuf,
 }
 
@@ -66,7 +64,6 @@ pub fn run() {
                 db,
                 engine,
                 server,
-                playback: playback::PlaybackManager::default(),
                 db_path,
             });
             Ok(())
@@ -78,9 +75,6 @@ pub fn run() {
             commands::get_torrent,
             commands::recent_torrents,
             commands::forget_torrent,
-            commands::play,
-            commands::stop_playback,
-            commands::current_playback,
             commands::stream_stats,
             commands::prepare_web_playback,
             commands::web_progress,
@@ -114,10 +108,9 @@ pub fn run() {
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
-            // Fecha o VLC e os torrents: a memória do buffer é liberada aqui.
+            // Fecha os torrents: a memória do buffer é liberada aqui.
             let state = handle.state::<AppState>();
             tauri::async_runtime::block_on(async {
-                state.playback.stop(&state).await;
                 state.engine.shutdown().await;
             });
         }

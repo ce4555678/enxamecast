@@ -1,7 +1,7 @@
-//! Baixa as legendas de um vídeo e grava numa pasta temporária, para o VLC abrir.
+//! Baixa as legendas de um vídeo e grava numa pasta temporária, para o FFmpeg ler.
 //!
 //! Legendas têm poucos KB: são lidas inteiras pelo mesmo leitor do vídeo
-//! (só os pedaços delas são baixados) e apagadas quando o VLC fecha.
+//! (só os pedaços delas são baixados) e apagadas depois de convertidas.
 
 use std::{
     path::{Path, PathBuf},
@@ -77,7 +77,7 @@ async fn read_whole(
 }
 
 /// Baixa uma legenda (e o `.sub` que acompanha um `.idx`) para uma subpasta própria
-/// de `session_dir`. Devolve o caminho a passar ao VLC.
+/// de `session_dir`. Devolve o caminho do arquivo principal.
 ///
 /// Usa `create_dir` (não `_all`): se a sessão já terminou e a pasta foi apagada, falha
 /// em vez de deixar arquivos para trás.
@@ -101,7 +101,7 @@ pub async fn stage(
     let data = read_whole(engine, torrent, file).await?;
     std::fs::write(&main, data)?;
     if let Some(pair) = torrent.info.vobsub_pair(file) {
-        // O VLC acha o .sub pelo mesmo nome do .idx, na mesma pasta.
+        // Os leitores de VobSub acham o .sub pelo mesmo nome do .idx, na mesma pasta.
         let stem = main
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())

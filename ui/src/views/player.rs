@@ -70,7 +70,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
     let flash: RwSignal<Option<(u32, Icon)>> = RwSignal::new(None);
     let idle: StoredValue<Option<TimeoutHandle>> = StoredValue::new(None);
     let hash = StoredValue::new(info_hash.clone());
-    let back_to = View::Torrent(info_hash.clone());
+    let back_to = store.player_back.get_untracked();
 
     {
         let (h1, h2) = (info_hash.clone(), info_hash.clone());
@@ -81,6 +81,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
                     audio.set(i);
                 }
                 sub_sel.set(p.default_subtitle);
+                store.reload_recent();
             }
             let _ = pb.try_set(Some(r));
         });
@@ -780,5 +781,7 @@ fn fullscreen() {
 
 /// Abre o player embutido.
 pub fn open_player(info_hash: String, file_index: usize, title: Option<String>) {
-    use_store().navigate(View::Player(info_hash, file_index, title));
+    let store = use_store();
+    store.player_back.set(store.view.get_untracked());
+    store.navigate(View::Player(info_hash, file_index, title));
 }

@@ -524,7 +524,6 @@ impl Db {
                             s.buffer_mb = n.clamp(MIN_BUFFER_MB, MAX_BUFFER_MB);
                         }
                     }
-                    "vlc_path" => s.vlc_path = v,
                     "share_while_watching" => s.share_while_watching = v != "0",
                     "upload_limit_kbps" => {
                         if let Ok(n) = v.parse::<u32>() {
@@ -544,7 +543,6 @@ impl Db {
             let tx = c.transaction()?;
             for (k, v) in [
                 ("buffer_mb", buffer.to_string()),
-                ("vlc_path", s.vlc_path.trim().to_string()),
                 (
                     "share_while_watching",
                     u8::from(s.share_while_watching).to_string(),
@@ -854,12 +852,10 @@ mod tests {
         let s = db
             .save_settings(&Settings {
                 buffer_mb: 10,
-                vlc_path: " /usr/bin/vlc ".into(),
                 ..Settings::default()
             })
             .unwrap();
         assert_eq!(s.buffer_mb, MIN_BUFFER_MB);
-        assert_eq!(s.vlc_path, "/usr/bin/vlc");
 
         // Informações do vídeo: texto, imagens e limpeza da linha vazia.
         use crate::artwork::ArtKind;

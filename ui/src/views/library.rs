@@ -5,6 +5,7 @@ use crate::{
     api,
     format::human_bytes,
     state::{use_store, View},
+    views::player::open_player,
 };
 
 #[component]
@@ -147,7 +148,7 @@ fn ItemRow(item: LibraryItem, on_change: Callback<()>) -> impl IntoView {
     };
     let play = move |_| {
         let (h, idx, t) = item.with_value(|i| (i.info_hash.clone(), i.file_index, i.title.clone()));
-        store.play(h, idx, Some(t));
+        open_player(h, idx, Some(t));
     };
 
     view! {
@@ -165,7 +166,7 @@ fn ItemRow(item: LibraryItem, on_change: Callback<()>) -> impl IntoView {
                             </Show>
                         </div>
                         <div class="row-actions">
-                            <button class="btn primary small" on:click=play>{move || store.t().play_in_vlc}</button>
+                            <button class="btn primary small" on:click=play>{move || store.t().play_here}</button>
                             <button class="btn ghost small" on:click=move |_| editing.set(true)>{move || store.t().edit}</button>
                             <button class="icon-btn" title=move || store.t().remove_from_library aria-label=move || store.t().remove_from_library on:click=remove>"×"</button>
                         </div>

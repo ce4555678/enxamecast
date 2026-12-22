@@ -47,7 +47,6 @@ pub struct AppInfo {
     pub name: String,
     pub version: String,
     pub db_path: String,
-    pub vlc_path: Option<String>,
 }
 
 /// Avisa o backend do idioma, para as mensagens de erro virem traduzidas.
@@ -68,23 +67,6 @@ pub async fn recent_torrents() -> Result<Vec<RecentTorrent>, String> {
 }
 pub async fn forget_torrent(info_hash: &str) -> Result<(), String> {
     call("forget_torrent", json!({ "infoHash": info_hash })).await
-}
-pub async fn play(
-    info_hash: &str,
-    file_index: usize,
-    title: Option<&str>,
-) -> Result<PlaybackSession, String> {
-    call(
-        "play",
-        json!({ "infoHash": info_hash, "fileIndex": file_index, "title": title }),
-    )
-    .await
-}
-pub async fn stop_playback() -> Result<(), String> {
-    call("stop_playback", json!({})).await
-}
-pub async fn current_playback() -> Result<Option<PlaybackSession>, String> {
-    call("current_playback", json!({})).await
 }
 pub async fn stream_stats(info_hash: &str, file_index: usize) -> Result<StreamStats, String> {
     call(
@@ -252,16 +234,4 @@ pub async fn save_settings(settings: &Settings) -> Result<Settings, String> {
 /// Liga ou desliga o compartilhamento com a rede enquanto assiste.
 pub async fn set_sharing(enabled: bool) -> Result<Settings, String> {
     call("set_sharing", json!({ "enabled": enabled })).await
-}
-
-/// Copia um texto para a área de transferência.
-pub async fn copy_text(text: &str) -> Result<(), String> {
-    let clipboard = web_sys::window()
-        .ok_or("sem janela")?
-        .navigator()
-        .clipboard();
-    wasm_bindgen_futures::JsFuture::from(clipboard.write_text(text))
-        .await
-        .map(|_| ())
-        .map_err(|_| crate::i18n::Lang::load().tr().copy_failed.to_string())
 }

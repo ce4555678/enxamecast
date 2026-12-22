@@ -55,7 +55,7 @@ pub fn TorrentView(info_hash: String) -> impl IntoView {
                                     let ft = file_title.clone();
                                     Signal::derive(move || meta.with(|m| m.iter().find(|m| m.file_index == idx).map(|m| m.title.clone())).filter(|t| !t.is_empty()).unwrap_or_else(|| ft.clone()))
                                 };
-                                let (h1, h2, h3, h4) = (hash.clone(), hash.clone(), hash.clone(), hash.clone());
+                                let (h2, h3, h4) = (hash.clone(), hash.clone(), hash.clone());
                                 let tracks = subs.remove(&idx).unwrap_or_default();
                                 let n_subs = tracks.len();
                                 // Dica ao passar o mouse: idioma (ou nome) de cada legenda.
@@ -91,7 +91,6 @@ pub fn TorrentView(info_hash: String) -> impl IntoView {
                                         </div>
                                         <div class="row-actions">
                                             <button class="btn primary small" on:click=move |_| open_player(h3.clone(), idx, Some(title.get_untracked()))>{move || store.t().play_here}</button>
-                                            <button class="btn small" on:click=move |_| store.play(h1.clone(), idx, Some(title.get_untracked()))>{move || store.t().play_in_vlc}</button>
                                             <AddToLibrary info_hash=h2 file_index=idx title=file_title.clone()/>
                                             <button class="btn ghost small" aria-expanded=move || (editing.get() == Some(idx)).to_string() on:click=move |_| editing.update(|e| *e = if *e == Some(idx) { None } else { Some(idx) })>
                                                 {move || store.t().edit_info}

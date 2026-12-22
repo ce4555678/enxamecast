@@ -171,7 +171,7 @@ async fn streams_from_memory_and_refetches_after_eviction() {
     let stats = engine.stats(&info.info_hash, file.index);
     assert!(stats.refetches >= 1, "houve reabertura: {stats:?}");
 
-    // 3) Um pulo para perto do fim (o VLC faz isso para ler o índice de MP4/MKV).
+    // 3) Um pulo para perto do fim (o FFmpeg faz isso para ler o índice de MP4/MKV).
     let (status, _, body) = http_get(&url, Some("bytes=-5000")).await;
     assert_eq!(status, 206);
     assert!(body == video[video.len() - 5000..]);
@@ -266,7 +266,7 @@ async fn stages_subtitles_for_each_video() {
     assert_eq!(std::fs::read(&p2).unwrap(), idx);
     assert_eq!(std::fs::read(p2.with_extension("sub")).unwrap(), sub);
 
-    // Com a pasta da sessão apagada (VLC fechado), nada é recriado.
+    // Com a pasta da sessão apagada (legenda trocada ou player fechado), nada é recriado.
     std::fs::remove_dir_all(&session).unwrap();
     assert!(
         enxame_core::subtitles::stage(&engine, &t, &ep1[0], &session)
