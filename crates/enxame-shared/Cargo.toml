@@ -1,0 +1,9 @@
+[package]
+name = "enxame-shared"
+description = "Tipos compartilhados entre o backend (Tauri) e a interface (Leptos) do Enxamecast"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }

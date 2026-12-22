@@ -1,0 +1,18 @@
+[package]
+name = "enxamecast-ui"
+description = "Interface do Enxamecast em Leptos (WebAssembly)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+enxame-shared = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+leptos = { version = "0.8", features = ["csr"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Window", "Document", "Navigator", "Clipboard", "HtmlInputElement", "HtmlSelectElement", "KeyboardEvent", "HtmlVideoElement", "HtmlMediaElement", "Storage", "Element", "EventTarget", "HtmlElement", "HtmlDivElement", "PointerEvent", "MouseEvent", "DomRect", "TimeRanges"] }
+serde-wasm-bindgen = "0.6"
+console_error_panic_hook = "0.1"

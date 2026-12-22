@@ -1,0 +1,7 @@
+/target
+/ui/dist
+*.sqlite
+*.db
+/src-tauri/gen/schemas
+# Added by code-review-graph
+.code-review-graph/

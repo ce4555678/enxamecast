@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = ["crates/enxame-shared", "crates/enxame-core", "src-tauri", "ui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+enxame-shared = { path = "crates/enxame-shared" }
+enxame-core = { path = "crates/enxame-core" }
+
+# O codificador AVIF (rav1e) e os leitores de imagem ficam lentíssimos sem otimização.
+[profile.dev.package.rav1e]
+opt-level = 3
+[profile.dev.package.ravif]
+opt-level = 3
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+# O librqbit 9.1 não abre o cliente UDP de trackers em sistemas sem IPv6.
+# Ver vendor/librqbit-tracker-comms/ENXAMECAST.md.
+# O librqbit em si ganhou uma chave para pausar o upload com o app rodando.
+# Ver vendor/librqbit/ENXAMECAST.md.
+[patch.crates-io]
+librqbit-tracker-comms = { path = "vendor/librqbit-tracker-comms" }
+librqbit = { path = "vendor/librqbit" }

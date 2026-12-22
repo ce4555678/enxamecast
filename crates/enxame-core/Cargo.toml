@@ -1,0 +1,32 @@
+[package]
+name = "enxame-core"
+description = "Motor do Enxamecast: torrent em memória, servidor de stream, SQLite e bibliotecas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+enxame-shared = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = "1"
+librqbit = { version = "9.1", default-features = false, features = ["rust-tls"] }
+librqbit-core = { version = "9.1", default-features = false }
+rusqlite = { version = "0.44", features = ["bundled", "limits"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "process"] }
+tokio-util = { version = "0.7", features = ["io"] }
+futures = "0.3"
+bytes = "1"
+parking_lot = "0.12"
+url = "2"
+rand = "0.9"
+tracing = "0.1"
+hex = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "avif", "rayon"] }
+base64 = "0.22"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
+tracing-subscriber = "0.3"
