@@ -111,12 +111,12 @@ O instalador sai em `target/release/bundle/`: `.exe` (NSIS) e `.msi` no Windows,
 O `.deb` é compilado num Ubuntu 22.04, então serve para o Ubuntu 22.04 ou mais novo e derivados (Pop!_OS 22.04 e 24.04, Linux Mint 21 e 22, Debian 12 e 13). Precisa da glibc 2.34 ou mais nova.
 
 ```
-sudo apt install ./Enxamecast_0.1.0_amd64.deb
+sudo apt install ./Enxamecast_0.1.1_amd64.deb
 ```
 
 O apt instala junto o WebKitGTK, o FFmpeg e o plugin `gstreamer1.0-libav`. Depois o Enxamecast aparece no menu de aplicativos. Para remover: `sudo apt remove enxamecast`.
 
-O `.AppImage` roda sem instalar (`chmod +x Enxamecast_0.1.0_amd64.AppImage` e abrir), mas o FFmpeg precisa estar instalado à parte.
+O `.AppImage` roda sem instalar (`chmod +x Enxamecast_0.1.1_amd64.AppImage` e abrir), mas o FFmpeg precisa estar instalado à parte.
 
 #### Instalador de Windows
 
@@ -132,8 +132,8 @@ Os instaladores não são assinados digitalmente, então o Windows mostra o avis
 1. Atualize a versão em `Cargo.toml` (`[workspace.package]`) e em `src-tauri/tauri.conf.json`; as duas precisam ser iguais.
 2. Faça o commit, crie a tag e envie:
    ```
-   git tag -a v0.1.0 -m "Enxamecast 0.1.0"
-   git push origin main v0.1.0
+   git tag -a v0.1.1 -m "Enxamecast 0.1.1"
+   git push origin main v0.1.1
    ```
 3. O workflow confere a versão, compila no Windows e no Linux e cria um rascunho em **Releases** com os instaladores. Teste os arquivos e clique em **Publish release**.
 
