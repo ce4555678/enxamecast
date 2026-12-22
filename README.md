@@ -125,6 +125,16 @@ Há dois jeitos:
 
 Os instaladores não são assinados digitalmente, então o Windows mostra o aviso do SmartScreen na primeira vez ("O Windows protegeu o computador" → **Mais informações** → **Executar assim mesmo**). Assinar exige comprar um certificado de assinatura de código.
 
+#### Lançar uma versão
+
+1. Atualize a versão em `Cargo.toml` (`[workspace.package]`) e em `src-tauri/tauri.conf.json`; as duas precisam ser iguais.
+2. Faça o commit, crie a tag e envie:
+   ```
+   git tag -a v0.1.0 -m "Enxamecast 0.1.0"
+   git push origin main v0.1.0
+   ```
+3. O workflow confere a versão, compila no Windows e no Linux e cria um rascunho em **Releases** com os instaladores. Teste os arquivos e clique em **Publish release**.
+
 ## Testes
 
 ```
