@@ -2,6 +2,7 @@
 //! ou passado pelo FFmpeg (remux ou transcode). O visual segue o dos serviços de
 //! streaming: tela inteira, controles que somem sozinhos, barra de progresso com
 //! prévia do tempo, painel de áudio e legendas e uma tela de pausa com a descrição.
+//! Quando o vídeo acaba, toca o próximo do mesmo torrent.
 //!
 //! No modo FFmpeg o vídeo chega como MP4 fragmentado, que não dá para pular
 //! com Range. A barra de tempo é nossa: ao pular, pede o vídeo de novo a
@@ -15,7 +16,7 @@ use leptos::{ev, html, prelude::*, task::spawn_local};
 use crate::{
     api,
     components::seed_health::SeedHealth,
-    format::{clock, human_bytes, speed},
+    format::{clock, human_bytes, speed, title_from_file},
     state::{use_store, View},
 };
 
@@ -42,6 +43,8 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
     let pb: RwSignal<Option<Result<WebPlayback, String>>> = RwSignal::new(None);
     let meta: RwSignal<Option<MediaMeta>> = RwSignal::new(None);
     let backdrop: RwSignal<Option<String>> = RwSignal::new(None);
+    // Próximo vídeo do torrent: (índice, título). `None` no último.
+    let next: RwSignal<Option<(usize, String)>> = RwSignal::new(None);
     let stats = RwSignal::new(StreamStats::default());
     // Início do trecho que o FFmpeg está mandando (0 no modo direto).
     let offset = RwSignal::new(0.0_f64);
@@ -73,7 +76,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
     let back_to = store.player_back.get_untracked();
 
     {
-        let (h1, h2) = (info_hash.clone(), info_hash.clone());
+        let (h1, h2, h3) = (info_hash.clone(), info_hash.clone(), info_hash.clone());
         spawn_local(async move {
             let r = api::prepare_web_playback(&h1, file_index, title.as_deref()).await;
             if let Ok(p) = &r {
@@ -94,6 +97,11 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
                     }
                 }
                 let _ = meta.try_set(m);
+            }
+        });
+        spawn_local(async move {
+            if let Ok(info) = api::get_torrent(&h3).await {
+                let _ = next.try_set(info.next_video(file_index).map(|f| (f.index, title_from_file(&f.name))));
             }
         });
     }
@@ -262,6 +270,20 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
             let _ = s.set_item(VOLUME_KEY, &format!("{v:.2}"));
         }
     };
+    // Passa para o próximo vídeo do torrent. "Voltar" continua indo para a tela de origem.
+    let play_next = move || {
+        if let Some(Some((idx, title))) = next.try_get_untracked() {
+            store.navigate(View::Player(hash.get_value(), idx, Some(title)));
+        }
+    };
+    let on_ended = move || {
+        let (Some(start), Some(Some(el))) = (offset.try_get_untracked(), video.try_get_untracked()) else { return };
+        // Se o FFmpeg cair no meio, o <video> também avisa que acabou: aí não é para avançar.
+        let (pos, dur) = (start + el.current_time(), duration());
+        if dur <= 0.0 || pos >= dur - (dur * 0.05).max(10.0) {
+            play_next();
+        }
+    };
     // Falas que aparecem agora.
     let sub_text = move || {
         let pos = offset.get() + local.get();
@@ -333,7 +355,9 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
             let _ = api::stop_subtitles().await;
         });
         if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
-            if doc.fullscreen_element().is_some() {
+            // Indo para o próximo vídeo, a tela cheia continua.
+            let still_playing = matches!(store.view.get_untracked(), View::Player(..));
+            if doc.fullscreen_element().is_some() && !still_playing {
                 doc.exit_fullscreen();
             }
         }
@@ -376,6 +400,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
             }
             "m" | "M" => muted.update(|m| *m = !*m),
             "f" | "F" => fullscreen(),
+            "n" | "N" => play_next(),
             "Escape" if menu.get_untracked() != Menu::None => menu.set(Menu::None),
             _ => {}
         }
@@ -457,6 +482,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
                     on:progress=move |_| update_buffered()
                     on:play=move |_| { let _ = playing.try_set(true); let _ = started.try_set(true); poke(); }
                     on:pause=move |_| { let _ = playing.try_set(false); poke(); }
+                    on:ended=move |_| on_ended()
                     on:waiting=move |_| { let _ = buffering.try_set(true); }
                     on:playing=move |_| { let _ = buffering.try_set(false); }
                     on:canplay=move |_| { let _ = buffering.try_set(false); }
@@ -559,6 +585,16 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
                         <button class="player-icon" title=move || store.t().forward_10 aria-label=move || store.t().forward_10 on:click=move |_| skip(10.0)>
                             {svg(Icon::Fwd10)}
                         </button>
+                        <Show when=move || next.get().is_some()>
+                            <button
+                                class="player-icon"
+                                title=move || format!("{}: {}", store.t().next_video, next.get().map(|(_, t)| t).unwrap_or_default())
+                                aria-label=move || store.t().next_video
+                                on:click=move |_| play_next()
+                            >
+                                {svg(Icon::Next)}
+                            </button>
+                        </Show>
                         <div class="player-volume">
                             <button
                                 class="player-icon"
@@ -724,6 +760,7 @@ enum Icon {
     Pause,
     Back10,
     Fwd10,
+    Next,
     VolHigh,
     VolLow,
     Mute,
@@ -742,6 +779,7 @@ fn svg(icon: Icon) -> impl IntoView {
         Icon::Pause => "M6 4h4v16H6zM14 4h4v16h-4z",
         Icon::Back10 => "M12 4.5V1.8L7.5 5.3 12 8.8V6.5a7 7 0 1 1-7 7H3a9 9 0 1 0 9-9z",
         Icon::Fwd10 => "M12 4.5V1.8l4.5 3.5L12 8.8V6.5a7 7 0 1 0 7 7h2a9 9 0 1 1-9-9z",
+        Icon::Next => "M5 4.6v14.8a.6.6 0 0 0 .95.5L16 12.5a.6.6 0 0 0 0-1L5.95 4.1a.6.6 0 0 0-.95.5zM17.5 4H20v16h-2.5z",
         Icon::VolHigh => "M3 9v6h4l5 4.5v-15L7 9H3zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM13 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z",
         Icon::VolLow => "M3 9v6h4l5 4.5v-15L7 9H3zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z",
         Icon::Mute => "M3 9v6h4l5 4.5v-15L7 9H3zm13.6 3 2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z",
@@ -769,12 +807,13 @@ fn saved_volume() -> f64 {
         .map_or(1.0, |v| v.clamp(0.0, 1.0))
 }
 
-/// Tela cheia no contêiner do player (com os controles), ou sai dela.
+/// Entra na tela cheia ou sai dela. Vale para a página toda (o player já ocupa a janela
+/// inteira), para continuar quando um vídeo dá lugar ao próximo.
 fn fullscreen() {
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
     if doc.fullscreen_element().is_some() {
         doc.exit_fullscreen();
-    } else if let Some(el) = doc.query_selector(".player").ok().flatten() {
+    } else if let Some(el) = doc.document_element() {
         let _ = el.request_fullscreen();
     }
 }

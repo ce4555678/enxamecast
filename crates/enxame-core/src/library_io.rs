@@ -17,7 +17,7 @@ use enxame_shared::{is_video_name, ImportReport, APP_NAME, LIBRARY_FORMAT_VERSIO
 use rusqlite::{limits::Limit, params, Connection, OpenFlags, OptionalExtension};
 
 use crate::{
-    artwork::{is_acceptable_avif, ArtKind},
+    artwork::{is_acceptable_image, ArtKind},
     db::{Db, MEDIA_META_SCHEMA, SCHEMA},
     magnet::{is_valid_info_hash, parse_input},
 };
@@ -26,8 +26,8 @@ const META_TABLE: &str = "enxamecast_export";
 const MAX_IMPORT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_TORRENT_FILE_BYTES: usize = 16 * 1024 * 1024;
 
-/// Preenche `out` (um banco vazio) só com a biblioteca pedida.
-fn write_export(db: &Db, library_id: i64, out: &Connection) -> anyhow::Result<()> {
+/// Preenche `out` (um banco vazio) com a biblioteca pedida, ou com todas (`None`).
+fn write_export(db: &Db, library_id: Option<i64>, out: &Connection) -> anyhow::Result<()> {
     out.execute_batch(SCHEMA)?;
     out.execute_batch(MEDIA_META_SCHEMA)?;
     out.execute_batch(&format!(
@@ -39,24 +39,32 @@ fn write_export(db: &Db, library_id: i64, out: &Connection) -> anyhow::Result<()
     )?;
 
     db.with_conn(|src| -> anyhow::Result<()> {
-        let lib: Option<(String, String, String, String)> = src
-            .query_row(
-                "SELECT name, description, created_at, updated_at FROM libraries WHERE id = ?1",
-                [library_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .optional()?;
-        let Some((name, description, created_at, updated_at)) = lib else {
-            bail!(tr!("Biblioteca não encontrada.", "Library not found.", "Biblioteca no encontrada."));
-        };
-        out.execute(
-            "INSERT INTO libraries (id, name, description, created_at, updated_at) VALUES (1, ?1, ?2, ?3, ?4)",
-            params![name, description, created_at, updated_at],
+        let mut st = src.prepare(
+            "SELECT id, name, description, created_at, updated_at FROM libraries
+             WHERE ?1 IS NULL OR id = ?1 ORDER BY id",
         )?;
+        let mut rows = st.query([library_id])?;
+        let mut count = 0;
+        while let Some(r) = rows.next()? {
+            out.execute(
+                "INSERT INTO libraries (id, name, description, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?
+                ],
+            )?;
+            count += 1;
+        }
+        if count == 0 {
+            bail!(tr!("Biblioteca não encontrada.", "Library not found.", "Biblioteca no encontrada."));
+        }
 
         let mut st = src.prepare(
             "SELECT info_hash, name, magnet, total_size, torrent_file, added_at FROM torrents
-             WHERE info_hash IN (SELECT info_hash FROM library_items WHERE library_id = ?1)",
+             WHERE info_hash IN (SELECT info_hash FROM library_items WHERE ?1 IS NULL OR library_id = ?1)",
         )?;
         let mut rows = st.query([library_id])?;
         while let Some(r) = rows.next()? {
@@ -76,7 +84,7 @@ fn write_export(db: &Db, library_id: i64, out: &Connection) -> anyhow::Result<()
 
         let mut st = src.prepare(
             "SELECT info_hash, file_index, path, name, size, is_video FROM torrent_files
-             WHERE info_hash IN (SELECT info_hash FROM library_items WHERE library_id = ?1)",
+             WHERE info_hash IN (SELECT info_hash FROM library_items WHERE ?1 IS NULL OR library_id = ?1)",
         )?;
         let mut rows = st.query([library_id])?;
         while let Some(r) = rows.next()? {
@@ -94,27 +102,32 @@ fn write_export(db: &Db, library_id: i64, out: &Connection) -> anyhow::Result<()
         }
 
         let mut st = src.prepare(
-            "SELECT info_hash, file_index, title, notes, added_at FROM library_items WHERE library_id = ?1 ORDER BY id",
+            "SELECT library_id, info_hash, file_index, title, notes, added_at FROM library_items
+             WHERE ?1 IS NULL OR library_id = ?1 ORDER BY id",
         )?;
         let mut rows = st.query([library_id])?;
         while let Some(r) = rows.next()? {
             out.execute(
-                "INSERT INTO library_items (library_id, info_hash, file_index, title, notes, added_at) VALUES (1, ?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO library_items (library_id, info_hash, file_index, title, notes, added_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
-                    r.get::<_, String>(0)?,
-                    r.get::<_, i64>(1)?,
-                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
                     r.get::<_, String>(3)?,
-                    r.get::<_, String>(4)?
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?
                 ],
             )?;
         }
 
-        // Só dos vídeos que estão na biblioteca, não do torrent inteiro.
+        // Só dos vídeos que estão na biblioteca, não do torrent inteiro. O mesmo vídeo pode
+        // estar em mais de uma, por isso `EXISTS` e não `JOIN`.
         let mut st = src.prepare(
             "SELECT m.info_hash, m.file_index, m.title, m.overview, m.poster, m.backdrop, m.updated_at
-             FROM media_meta m JOIN library_items i ON i.info_hash = m.info_hash AND i.file_index = m.file_index
-             WHERE i.library_id = ?1",
+             FROM media_meta m WHERE EXISTS (
+               SELECT 1 FROM library_items i
+               WHERE i.info_hash = m.info_hash AND i.file_index = m.file_index
+                 AND (?1 IS NULL OR i.library_id = ?1))",
         )?;
         let mut rows = st.query([library_id])?;
         while let Some(r) = rows.next()? {
@@ -136,11 +149,11 @@ fn write_export(db: &Db, library_id: i64, out: &Connection) -> anyhow::Result<()
     })
 }
 
-/// Exporta a biblioteca como arquivo `.enxamecast`.
+/// Exporta uma biblioteca, ou todas (`None`), como um arquivo `.enxamecast`.
 ///
 /// Escreve num arquivo temporário ao lado e só troca no fim: se algo falhar,
 /// um arquivo que já existia no destino continua intacto.
-pub fn export_file(db: &Db, library_id: i64, dest: &Path) -> anyhow::Result<()> {
+pub fn export_file(db: &Db, library_id: Option<i64>, dest: &Path) -> anyhow::Result<()> {
     let dir = dest
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -468,10 +481,10 @@ fn import_media_meta(src: &Connection, tx: &Connection) -> anyhow::Result<()> {
         let overview = truncate(&r.get::<_, String>(3)?, 5000);
         let poster = r
             .get::<_, Option<Vec<u8>>>(4)?
-            .filter(|b| is_acceptable_avif(b, ArtKind::Poster));
+            .filter(|b| is_acceptable_image(b, ArtKind::Poster));
         let backdrop = r
             .get::<_, Option<Vec<u8>>>(5)?
-            .filter(|b| is_acceptable_avif(b, ArtKind::Backdrop));
+            .filter(|b| is_acceptable_image(b, ArtKind::Backdrop));
         if title.is_empty() && overview.is_empty() && poster.is_none() && backdrop.is_none() {
             continue;
         }
@@ -538,7 +551,7 @@ mod tests {
         let (db, id) = seeded();
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("curtas.enxamecast");
-        export_file(&db, id, &file).unwrap();
+        export_file(&db, Some(id), &file).unwrap();
 
         // O arquivo exportado é um SQLite comum.
         let check = Connection::open(&file).unwrap();
@@ -566,19 +579,19 @@ mod tests {
         assert_eq!(rep2.torrents_added, 0);
     }
 
-    fn avif(w: u32, h: u32, kind: ArtKind) -> Vec<u8> {
+    fn jpeg(w: u32, h: u32, kind: ArtKind) -> Vec<u8> {
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgb8(w, h)
             .write_to(&mut png, image::ImageFormat::Png)
             .unwrap();
-        crate::artwork::to_avif(png.get_ref(), kind).unwrap()
+        crate::artwork::to_jpeg(png.get_ref(), kind).unwrap()
     }
 
     #[test]
     fn media_info_roundtrip() {
         let (db, id) = seeded();
-        let poster = avif(40, 60, ArtKind::Poster);
-        let backdrop = avif(64, 36, ArtKind::Backdrop);
+        let poster = jpeg(40, 60, ArtKind::Poster);
+        let backdrop = jpeg(64, 36, ArtKind::Backdrop);
         db.save_media_text(H, 0, "Sintel", "Uma garota e um dragão").unwrap();
         db.set_media_image(H, 0, ArtKind::Poster, Some(&poster)).unwrap();
         db.set_media_image(H, 0, ArtKind::Backdrop, Some(&backdrop)).unwrap();
@@ -589,7 +602,7 @@ mod tests {
         let file = dir.path().join("curtas.enxamecast");
         // Exportar por cima de um arquivo existente funciona e não deixa temporários.
         std::fs::write(&file, "antigo").unwrap();
-        export_file(&db, id, &file).unwrap();
+        export_file(&db, Some(id), &file).unwrap();
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
 
         let other = Db::open_in_memory().unwrap();
@@ -597,7 +610,7 @@ mod tests {
         let m = other.media_meta_one(H, 0).unwrap().unwrap();
         assert_eq!((m.title.as_str(), m.overview.as_str()), ("Sintel", "Uma garota e um dragão"));
         assert!(m.poster.is_some());
-        assert_eq!(other.media_backdrop(H, 0).unwrap(), Some(backdrop));
+        assert_eq!(other.media_image(H, 0, ArtKind::Backdrop).unwrap(), Some(backdrop));
         assert!(other.media_meta_one(H, 1).unwrap().is_none());
 
         // O que a pessoa já escreveu fica; só o que está vazio é preenchido.
@@ -616,7 +629,7 @@ mod tests {
         db.set_media_image(H, 0, ArtKind::Poster, Some(b"<svg onload=x>")).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("a.enxamecast");
-        export_file(&db, id, &file).unwrap();
+        export_file(&db, Some(id), &file).unwrap();
         let other = Db::open_in_memory().unwrap();
         import_file(&other, &file).unwrap();
         let m = other.media_meta_one(H, 0).unwrap().unwrap();
@@ -625,12 +638,35 @@ mod tests {
     }
 
     #[test]
+    fn exports_all_libraries() {
+        let (db, _) = seeded();
+        // O mesmo vídeo em duas bibliotecas, com informações preenchidas.
+        let second = db.create_library("Favoritos", "").unwrap();
+        db.add_library_item(second.id, H, 0, "Sintel de novo").unwrap();
+        db.save_media_text(H, 0, "Sintel", "").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("todas.enxamecast");
+        export_file(&db, None, &file).unwrap();
+
+        let other = Db::open_in_memory().unwrap();
+        let rep = import_file(&other, &file).unwrap();
+        assert_eq!((rep.items_added, rep.torrents_added), (2, 1));
+        let libs = other.list_libraries().unwrap();
+        assert_eq!(libs.len(), 2);
+        let fav = libs.iter().find(|l| l.name == "Favoritos").unwrap();
+        assert_eq!(other.library_items(fav.id).unwrap()[0].title, "Sintel de novo");
+
+        // Sem nenhuma biblioteca não há o que exportar.
+        assert!(export_file(&Db::open_in_memory().unwrap(), None, &file).is_err());
+    }
+
+    #[test]
     fn failed_export_keeps_old_file() {
         let (db, _) = seeded();
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("a.enxamecast");
         std::fs::write(&file, "antigo").unwrap();
-        assert!(export_file(&db, 999, &file).is_err());
+        assert!(export_file(&db, Some(999), &file).is_err());
         assert_eq!(std::fs::read(&file).unwrap(), b"antigo");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }

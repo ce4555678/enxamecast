@@ -200,11 +200,12 @@ pub async fn update_library_item(item_id: i64, title: &str, notes: &str) -> Resu
 pub async fn remove_library_item(item_id: i64) -> Result<(), String> {
     call("remove_library_item", json!({ "itemId": item_id })).await
 }
-pub async fn export_library(id: i64) -> Result<Option<String>, String> {
+/// `None` exporta todas as bibliotecas num arquivo só.
+pub async fn export_library(id: Option<i64>) -> Result<Option<String>, String> {
     let t = crate::i18n::Lang::load().tr();
     call(
         "export_library",
-        json!({ "id": id, "dialogTitle": t.export_dialog_title, "filterLabel": t.library_filter }),
+        json!({ "id": id, "dialogTitle": if id.is_some() { t.export_dialog_title } else { t.export_all_dialog_title }, "filterLabel": t.library_filter }),
     )
     .await
 }

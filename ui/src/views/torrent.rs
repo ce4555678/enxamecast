@@ -32,8 +32,7 @@ pub fn TorrentView(info_hash: String) -> impl IntoView {
                 None => view! { <p class="muted">{move || store.t().loading}</p> }.into_any(),
                 Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
                 Some(Ok(info)) => {
-                    let mut vids: Vec<_> = info.videos().cloned().collect();
-                    vids.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
+                    let vids: Vec<_> = info.ordered_videos().into_iter().cloned().collect();
                     let others: Vec<_> = info.files.iter().filter(|f| !f.is_video).cloned().collect();
                     let hash = info.info_hash.clone();
                     let n_others = others.len();

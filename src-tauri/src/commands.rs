@@ -511,7 +511,7 @@ fn art_kind(kind: &str) -> CmdResult<artwork::ArtKind> {
     artwork::ArtKind::parse(kind).ok_or_else(|| "kind".to_string())
 }
 
-/// Pede uma imagem ao sistema, converte para AVIF e grava. `None` se a pessoa cancelou.
+/// Pede uma imagem ao sistema, converte para JPEG e grava. `None` se a pessoa cancelou.
 #[tauri::command]
 pub async fn pick_media_image(
     app: AppHandle,
@@ -538,17 +538,17 @@ pub async fn pick_media_image(
         return Ok(None);
     };
     let path: PathBuf = path.into_path().map_err(err)?;
-    // Converter para AV1 leva alguns segundos: fora da thread do Tauri.
-    let avif = tauri::async_runtime::spawn_blocking(move || {
+    // Reduzir uma foto grande demora um pouco: fora da thread do Tauri.
+    let jpeg = tauri::async_runtime::spawn_blocking(move || {
         let data = std::fs::read(&path)?;
-        artwork::to_avif(&data, kind)
+        artwork::to_jpeg(&data, kind)
     })
     .await
     .map_err(err)?
     .map_err(anyerr)?;
     state
         .db
-        .set_media_image(&info_hash, file_index, kind, Some(&avif))
+        .set_media_image(&info_hash, file_index, kind, Some(&jpeg))
         .map_err(anyerr)?;
     one_meta(&state, &info_hash, file_index).map(Some)
 }
@@ -577,9 +577,9 @@ pub fn media_backdrop(
 ) -> CmdResult<Option<String>> {
     Ok(state
         .db
-        .media_backdrop(&info_hash, file_index)
+        .media_image(&info_hash, file_index, artwork::ArtKind::Backdrop)
         .map_err(anyerr)?
-        .map(|b| enxame_core::db::avif_data_url(&b)))
+        .map(|b| enxame_core::db::image_data_url(&b)))
 }
 
 #[tauri::command]
@@ -665,23 +665,26 @@ pub fn remove_library_item(state: State<'_, AppState>, item_id: i64) -> CmdResul
     state.db.remove_library_item(item_id).map_err(anyerr)
 }
 
-/// Exporta a biblioteca. Devolve o caminho salvo, ou `None` se a pessoa cancelou.
+/// Exporta a biblioteca, ou todas num arquivo só (`id` vazio). Devolve o caminho salvo, ou `None` se a pessoa cancelou.
 #[tauri::command]
 pub async fn export_library(
     app: AppHandle,
     state: State<'_, AppState>,
-    id: i64,
+    id: Option<i64>,
     dialog_title: Option<String>,
     filter_label: Option<String>,
 ) -> CmdResult<Option<String>> {
-    let lib = state
-        .db
-        .get_library(id)
-        .map_err(anyerr)?
-        .ok_or_else(|| tr!("Biblioteca não encontrada.", "Library not found.", "Biblioteca no encontrada."))?;
+    let name = match id {
+        Some(id) => state
+            .db
+            .get_library(id)
+            .map_err(anyerr)?
+            .map(|l| l.name)
+            .ok_or_else(|| tr!("Biblioteca não encontrada.", "Library not found.", "Biblioteca no encontrada."))?,
+        None => tr!("Bibliotecas", "Libraries", "Bibliotecas"),
+    };
     let label = filter_label.unwrap_or_else(|| "Enxamecast library".into());
-    let safe_name: String = lib
-        .name
+    let safe_name: String = name
         .chars()
         .map(|c| {
             if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' {
@@ -741,9 +744,12 @@ pub async fn import_library(
         return Ok(None);
     };
     let path: PathBuf = path.into_path().map_err(err)?;
-    library_io::import_file(&state.db, &path)
-        .map(Some)
-        .map_err(anyerr)
+    let report = library_io::import_file(&state.db, &path).map_err(anyerr)?;
+    // Arquivos feitos por versões antigas trazem imagens em AVIF.
+    if let Err(e) = artwork::convert_old_images(&state.db).await {
+        tracing::warn!("imagens antigas: {e:#}");
+    }
+    Ok(Some(report))
 }
 
 // ---------- termos de uso ----------

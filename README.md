@@ -27,6 +27,8 @@ MP4 com H.264 e AAC toca direto. Nos outros casos o FFmpeg troca só o container
 
 O app guarda a posição a cada 5 segundos, e na próxima vez o vídeo continua de onde parou.
 
+Em torrents com vários vídeos, quando um acaba o próximo começa sozinho, na ordem da lista ("Episódio 2" vem antes de "Episódio 10"). O botão **Próximo vídeo** ou a tecla `N` pula na hora.
+
 ### O que muda por não gravar no disco
 
 - Voltar para um ponto que já saiu do buffer baixa aquele trecho de novo. Aumente o buffer se você costuma voltar muito.
@@ -141,7 +143,7 @@ Os instaladores não são assinados digitalmente, então o Windows mostra o avis
 cargo test -p enxame-shared -p enxame-core
 ```
 
-São 45 testes, incluindo um de ponta a ponta (`tests/streaming.rs`) que não precisa de internet: ele sobe um seeder local, toca um "vídeo" de 12 MB com um buffer de só 3 MB e confere que:
+São 48 testes, incluindo um de ponta a ponta (`tests/streaming.rs`) que não precisa de internet: ele sobe um seeder local, toca um "vídeo" de 12 MB com um buffer de só 3 MB e confere que:
 
 - o conteúdo recebido pelo servidor local é idêntico ao original;
 - a memória ficou perto do limite;
@@ -189,9 +191,12 @@ O librqbit 9.1 não abria o cliente de trackers onde o IPv6 está desligado. O p
 Cada biblioteca é uma lista de vídeos (torrent + arquivo), com título e notas. Pela tela da biblioteca:
 
 - **Exportar:** gera um arquivo `.enxamecast` com aquela biblioteca, os torrents dela, os `.torrent` em cache e o título, a descrição e as imagens de cada vídeo. Por dentro é um banco SQLite comum.
+- **Exportar bibliotecas…** (barra lateral) grava todas as bibliotecas num arquivo só.
 - **Importar biblioteca…** (barra lateral) abre um arquivo `.enxamecast`. Se você já preencheu as informações de um vídeo, elas são mantidas e só os campos vazios são completados. Se já existir uma biblioteca com o mesmo nome, a importada ganha "(importada)" no nome.
 
 Arquivos importados vêm de outras pessoas, então o app os trata com cuidado: ele é aberto só para leitura e cada linha é validada (info hash, magnet, tamanho dos textos, formato e tamanho das imagens, `.torrent` conferido contra o hash) antes de entrar no seu banco.
+
+As capas e imagens de fundo ficam em JPEG. As primeiras versões usavam AVIF, que o WebKitGTK de algumas distribuições não mostra; essas imagens são convertidas pelo FFmpeg quando o app abre ou importa um arquivo.
 
 O banco do app fica na pasta de dados do sistema (`enxamecast.sqlite`); o caminho aparece no fim das Configurações.
 
@@ -200,3 +205,9 @@ O banco do app fica na pasta de dados do sistema (`enxamecast.sqlite`); o caminh
 - O FFmpeg não vem dentro dos instaladores do Windows nem do `.AppImage`: precisa ser instalado à parte.
 - Legendas de imagem (PGS e VobSub) não aparecem no player, só as de texto (SRT, ASS, WebVTT...).
 - O Windows compila pelo mesmo código, mas ainda não foi testado.
+
+## Licença
+
+O Enxamecast é software livre, sob a [licença MIT](LICENSE).
+
+As pastas `vendor/librqbit` e `vendor/librqbit-tracker-comms` são cópias ajustadas de partes do [rqbit](https://github.com/ikatson/rqbit) e continuam sob a licença Apache-2.0 (o texto está em cada pasta).

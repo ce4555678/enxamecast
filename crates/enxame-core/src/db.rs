@@ -436,7 +436,7 @@ impl Db {
         })
     }
 
-    /// Grava (ou apaga, com `None`) o pôster ou a imagem de fundo, já em AVIF.
+    /// Grava (ou apaga, com `None`) o pôster ou a imagem de fundo, já convertidos.
     pub fn set_media_image(
         &self,
         info_hash: &str,
@@ -444,10 +444,7 @@ impl Db {
         kind: crate::artwork::ArtKind,
         avif: Option<&[u8]>,
     ) -> anyhow::Result<()> {
-        let col = match kind {
-            crate::artwork::ArtKind::Poster => "poster",
-            crate::artwork::ArtKind::Backdrop => "backdrop",
-        };
+        let col = art_column(kind);
         self.with_conn(|c| {
             c.execute(
                 &format!(
@@ -462,16 +459,41 @@ impl Db {
         })
     }
 
-    /// Imagem de fundo em AVIF.
-    pub fn media_backdrop(&self, info_hash: &str, file_index: usize) -> anyhow::Result<Option<Vec<u8>>> {
+    /// Pôster ou imagem de fundo, como está gravado.
+    pub fn media_image(
+        &self,
+        info_hash: &str,
+        file_index: usize,
+        kind: crate::artwork::ArtKind,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
+        let col = art_column(kind);
         self.with_conn(|c| {
             Ok(c.query_row(
-                "SELECT backdrop FROM media_meta WHERE info_hash = ?1 AND file_index = ?2",
+                &format!("SELECT {col} FROM media_meta WHERE info_hash = ?1 AND file_index = ?2"),
                 params![info_hash, file_index as i64],
                 |r| r.get::<_, Option<Vec<u8>>>(0),
             )
             .optional()?
             .flatten())
+        })
+    }
+
+    /// Imagens que ainda estão em AVIF.
+    pub fn avif_images(&self) -> anyhow::Result<Vec<(String, usize, crate::artwork::ArtKind)>> {
+        use crate::artwork::ArtKind;
+        self.with_conn(|c| {
+            let mut found = Vec::new();
+            for kind in [ArtKind::Poster, ArtKind::Backdrop] {
+                let col = art_column(kind);
+                let mut st = c.prepare(&format!(
+                    "SELECT info_hash, file_index FROM media_meta WHERE substr({col}, 5, 8) = CAST('ftypavif' AS BLOB)"
+                ))?;
+                let rows = st.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize, kind)))?;
+                for row in rows {
+                    found.push(row?);
+                }
+            }
+            Ok(found)
         })
     }
 
@@ -565,11 +587,19 @@ impl Db {
     }
 }
 
-/// `data:` URL de uma imagem AVIF.
-pub fn avif_data_url(bytes: &[u8]) -> String {
+fn art_column(kind: crate::artwork::ArtKind) -> &'static str {
+    match kind {
+        crate::artwork::ArtKind::Poster => "poster",
+        crate::artwork::ArtKind::Backdrop => "backdrop",
+    }
+}
+
+/// `data:` URL de uma imagem gravada (JPEG, ou AVIF antigo que não deu para converter).
+pub fn image_data_url(bytes: &[u8]) -> String {
     use base64::Engine;
+    let mime = if crate::artwork::is_avif(bytes) { "avif" } else { "jpeg" };
     format!(
-        "data:image/avif;base64,{}",
+        "data:image/{mime};base64,{}",
         base64::engine::general_purpose::STANDARD.encode(bytes)
     )
 }
@@ -580,7 +610,7 @@ fn meta_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<MediaMeta> {
         file_index: r.get::<_, i64>(1)? as usize,
         title: r.get(2)?,
         overview: r.get(3)?,
-        poster: r.get::<_, Option<Vec<u8>>>(4)?.map(|b| avif_data_url(&b)),
+        poster: r.get::<_, Option<Vec<u8>>>(4)?.map(|b| image_data_url(&b)),
         has_backdrop: r.get(5)?,
     })
 }
@@ -860,13 +890,13 @@ mod tests {
         // Informações do vídeo: texto, imagens e limpeza da linha vazia.
         use crate::artwork::ArtKind;
         db.save_media_text("h", 1, "  Meu Filme ", "Sinopse").unwrap();
-        db.set_media_image("h", 1, ArtKind::Poster, Some(b"avif")).unwrap();
+        db.set_media_image("h", 1, ArtKind::Poster, Some(b"jpeg")).unwrap();
         let m = db.media_meta_one("h", 1).unwrap().unwrap();
         assert_eq!(m.title, "Meu Filme");
-        assert_eq!(m.poster.as_deref(), Some("data:image/avif;base64,YXZpZg=="));
+        assert_eq!(m.poster.as_deref(), Some("data:image/jpeg;base64,anBlZw=="));
         assert!(!m.has_backdrop);
         db.set_media_image("h", 1, ArtKind::Backdrop, Some(b"bg")).unwrap();
-        assert_eq!(db.media_backdrop("h", 1).unwrap().as_deref(), Some(&b"bg"[..]));
+        assert_eq!(db.media_image("h", 1, ArtKind::Backdrop).unwrap().as_deref(), Some(&b"bg"[..]));
         db.save_media_text("h", 1, "", "").unwrap();
         db.set_media_image("h", 1, ArtKind::Poster, None).unwrap();
         db.set_media_image("h", 1, ArtKind::Backdrop, None).unwrap();

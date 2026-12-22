@@ -1,5 +1,5 @@
 //! Formulário com as informações de um vídeo: título, descrição, pôster e imagem de fundo.
-//! Tudo é preenchido pela pessoa; as imagens viram AVIF no backend e ficam no SQLite.
+//! Tudo é preenchido pela pessoa; as imagens viram JPEG no backend e ficam no SQLite.
 
 use enxame_shared::MediaMeta;
 use leptos::{prelude::*, task::spawn_local};

@@ -13,11 +13,7 @@ serde_json = "1"
 enxame-shared = { path = "crates/enxame-shared" }
 enxame-core = { path = "crates/enxame-core" }
 
-# O codificador AVIF (rav1e) e os leitores de imagem ficam lentíssimos sem otimização.
-[profile.dev.package.rav1e]
-opt-level = 3
-[profile.dev.package.ravif]
-opt-level = 3
+# Os leitores de imagem ficam lentíssimos sem otimização.
 [profile.dev.package.image]
 opt-level = 3
 [profile.dev.package.zune-jpeg]

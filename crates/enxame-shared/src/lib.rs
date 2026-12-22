@@ -65,6 +65,51 @@ impl TorrentInfo {
     pub fn videos(&self) -> impl Iterator<Item = &TorrentFile> {
         self.files.iter().filter(|f| f.is_video)
     }
+
+    /// Vídeos na ordem em que aparecem na tela e tocam em sequência.
+    pub fn ordered_videos(&self) -> Vec<&TorrentFile> {
+        let mut videos: Vec<_> = self.videos().collect();
+        videos.sort_by(|a, b| natural_cmp(&a.path, &b.path));
+        videos
+    }
+
+    /// O vídeo que vem depois deste no torrent.
+    pub fn next_video(&self, file_index: usize) -> Option<&TorrentFile> {
+        let videos = self.ordered_videos();
+        let i = videos.iter().position(|f| f.index == file_index)?;
+        videos.get(i + 1).copied()
+    }
+}
+
+/// Compara nomes sem diferenciar maiúsculas e com os números pelo valor
+/// ("Episódio 2" vem antes de "Episódio 10").
+fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+
+    fn split_number(s: &str) -> (&str, &str) {
+        let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+        (s[..end].trim_start_matches('0'), &s[end..])
+    }
+
+    let (a, b) = (a.to_lowercase(), b.to_lowercase());
+    let (mut x, mut y) = (a.as_str(), b.as_str());
+    loop {
+        let (Some(cx), Some(cy)) = (x.chars().next(), y.chars().next()) else {
+            // Um acabou. No empate ("01" e "1") decide o texto, para a ordem ser sempre a mesma.
+            return x.len().cmp(&y.len()).then_with(|| a.cmp(&b));
+        };
+        let order = if cx.is_ascii_digit() && cy.is_ascii_digit() {
+            let ((nx, rx), (ny, ry)) = (split_number(x), split_number(y));
+            (x, y) = (rx, ry);
+            nx.len().cmp(&ny.len()).then_with(|| nx.cmp(ny))
+        } else {
+            (x, y) = (&x[cx.len_utf8()..], &y[cy.len_utf8()..]);
+            cx.cmp(&cy)
+        };
+        if order != Ordering::Equal {
+            return order;
+        }
+    }
 }
 
 /// Torrent já aberto alguma vez, para a lista de recentes.
@@ -203,7 +248,7 @@ pub struct MediaMeta {
     /// Título escolhido pela pessoa (vazio: usa o nome do arquivo).
     pub title: String,
     pub overview: String,
-    /// Pôster em AVIF como `data:` URL (pequeno, vem junto na lista).
+    /// Pôster como `data:` URL (pequeno, vem junto na lista).
     pub poster: Option<String>,
     /// Tem imagem de fundo (ela é pedida à parte: é maior).
     pub has_backdrop: bool,
@@ -386,6 +431,33 @@ mod tests {
         assert!(is_video_name("a/b/c.mp4"));
         assert!(!is_video_name("legenda.srt"));
         assert!(!is_video_name("sem_extensao"));
+    }
+
+    #[test]
+    fn videos_play_in_order() {
+        let paths = ["s/E10.mkv", "s/e2.mkv", "s/E01.mkv", "s/leia.txt", "s/Extra.mkv", "S/e1.mkv"];
+        let info = TorrentInfo {
+            info_hash: "h".into(),
+            name: "s".into(),
+            magnet: String::new(),
+            total_size: 0,
+            files: paths
+                .iter()
+                .enumerate()
+                .map(|(index, p)| TorrentFile {
+                    index,
+                    path: p.to_string(),
+                    name: p.to_string(),
+                    size: 1,
+                    is_video: is_video_name(p),
+                })
+                .collect(),
+        };
+        let order: Vec<_> = info.ordered_videos().iter().map(|f| f.index).collect();
+        assert_eq!(order, [2, 5, 1, 0, 4]);
+        assert_eq!(info.next_video(1).map(|f| f.index), Some(0));
+        assert_eq!(info.next_video(4), None, "último");
+        assert_eq!(info.next_video(3), None, "não é vídeo");
     }
 
     #[test]

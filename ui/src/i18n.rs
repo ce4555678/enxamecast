@@ -103,6 +103,9 @@ pub struct Tr {
     pub library_name: &'static str,
     pub no_libraries: &'static str,
     pub import_library: &'static str,
+    pub export_all: &'static str,
+    pub export_all_dialog_title: &'static str,
+    pub libraries_saved_to: fn(&str) -> String,
     pub imported: fn(&str, &str, usize) -> String,
 
     // Início
@@ -195,6 +198,7 @@ pub struct Tr {
     pub pause: &'static str,
     pub rewind_10: &'static str,
     pub forward_10: &'static str,
+    pub next_video: &'static str,
     pub volume: &'static str,
     pub speed: &'static str,
     pub audio_and_subs: &'static str,
@@ -227,6 +231,9 @@ pub static EN: Tr = Tr {
     library_name: "Library name",
     no_libraries: "No libraries yet.",
     import_library: "Import library…",
+    export_all: "Export libraries…",
+    export_all_dialog_title: "Export all libraries",
+    libraries_saved_to: |p| format!("Libraries saved to {p}"),
     imported: |name, videos, skipped| {
         let skipped = if skipped > 0 { format!(" ({skipped} skipped)") } else { String::new() };
         format!("Imported \"{name}\": {videos}{skipped}")
@@ -297,8 +304,8 @@ pub static EN: Tr = Tr {
     choose_image: "Choose image…",
     remove_image: "Remove",
     images_filter: "Images",
-    converting_image: "Converting to AVIF…",
-    image_hint: "Poster up to 400×600 and background up to 1280×720, saved as AVIF (quality 70).",
+    converting_image: "Converting image…",
+    image_hint: "Poster up to 400×600 and background up to 1280×720, saved as JPEG.",
     info_saved: "Info saved.",
     play_here: "Play here",
     back: "Back",
@@ -314,6 +321,7 @@ pub static EN: Tr = Tr {
     pause: "Pause",
     rewind_10: "Back 10 seconds",
     forward_10: "Forward 10 seconds",
+    next_video: "Next video",
     volume: "Volume",
     speed: "Playback speed",
     audio_and_subs: "Audio & subtitles",
@@ -345,6 +353,9 @@ pub static PT: Tr = Tr {
     library_name: "Nome da biblioteca",
     no_libraries: "Nenhuma biblioteca ainda.",
     import_library: "Importar biblioteca…",
+    export_all: "Exportar bibliotecas…",
+    export_all_dialog_title: "Exportar todas as bibliotecas",
+    libraries_saved_to: |p| format!("Bibliotecas salvas em {p}"),
     imported: |name, videos, skipped| {
         let skipped = if skipped > 0 { format!(" ({skipped} ignorados)") } else { String::new() };
         format!("Importei \"{name}\": {videos}{skipped}")
@@ -415,8 +426,8 @@ pub static PT: Tr = Tr {
     choose_image: "Escolher imagem…",
     remove_image: "Remover",
     images_filter: "Imagens",
-    converting_image: "Convertendo para AVIF…",
-    image_hint: "Pôster até 400×600 e fundo até 1280×720, salvos em AVIF (qualidade 70).",
+    converting_image: "Convertendo imagem…",
+    image_hint: "Pôster até 400×600 e fundo até 1280×720, salvos em JPEG.",
     info_saved: "Informações salvas.",
     play_here: "Tocar aqui",
     back: "Voltar",
@@ -432,6 +443,7 @@ pub static PT: Tr = Tr {
     pause: "Pausar",
     rewind_10: "Voltar 10 segundos",
     forward_10: "Avançar 10 segundos",
+    next_video: "Próximo vídeo",
     volume: "Volume",
     speed: "Velocidade",
     audio_and_subs: "Áudio e legendas",
@@ -463,6 +475,9 @@ pub static ES: Tr = Tr {
     library_name: "Nombre de la biblioteca",
     no_libraries: "Todavía no hay bibliotecas.",
     import_library: "Importar biblioteca…",
+    export_all: "Exportar bibliotecas…",
+    export_all_dialog_title: "Exportar todas las bibliotecas",
+    libraries_saved_to: |p| format!("Bibliotecas guardadas en {p}"),
     imported: |name, videos, skipped| {
         let skipped = if skipped > 0 { format!(" ({skipped} omitidos)") } else { String::new() };
         format!("Importé \"{name}\": {videos}{skipped}")
@@ -533,8 +548,8 @@ pub static ES: Tr = Tr {
     choose_image: "Elegir imagen…",
     remove_image: "Quitar",
     images_filter: "Imágenes",
-    converting_image: "Convirtiendo a AVIF…",
-    image_hint: "Póster hasta 400×600 y fondo hasta 1280×720, guardados en AVIF (calidad 70).",
+    converting_image: "Convirtiendo imagen…",
+    image_hint: "Póster hasta 400×600 y fondo hasta 1280×720, guardados en JPEG.",
     info_saved: "Información guardada.",
     play_here: "Reproducir aquí",
     back: "Volver",
@@ -550,6 +565,7 @@ pub static ES: Tr = Tr {
     pause: "Pausar",
     rewind_10: "Retroceder 10 segundos",
     forward_10: "Avanzar 10 segundos",
+    next_video: "Siguiente video",
     volume: "Volumen",
     speed: "Velocidad",
     audio_and_subs: "Audio y subtítulos",

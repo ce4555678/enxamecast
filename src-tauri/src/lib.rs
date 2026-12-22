@@ -43,6 +43,17 @@ pub fn run() {
             std::fs::create_dir_all(&data_dir)?;
             let db_path = data_dir.join("enxamecast.sqlite");
             let db = Arc::new(Db::open(&db_path)?);
+            // Antes de a janela abrir, para as capas já aparecerem. O limite evita segurar a
+            // abertura: o que faltar fica para a próxima vez.
+            tauri::async_runtime::block_on(async {
+                let convert = enxame_core::artwork::convert_old_images(&db);
+                match tokio::time::timeout(std::time::Duration::from_secs(15), convert).await {
+                    Ok(Ok(0)) => {}
+                    Ok(Ok(n)) => tracing::info!("{n} imagens convertidas de AVIF para JPEG"),
+                    Ok(Err(e)) => tracing::warn!("imagens antigas: {e:#}"),
+                    Err(_) => tracing::warn!("imagens antigas: conversão interrompida, continua na próxima vez"),
+                }
+            });
             let settings = db.settings()?;
             // O librqbit pede uma pasta, mas o vídeo nunca é gravado nela (fica só na memória).
             let work_dir = app.path().app_cache_dir()?.join("torrent");

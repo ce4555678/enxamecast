@@ -43,7 +43,7 @@ pub fn LibraryView(id: i64) -> impl IntoView {
     };
     let export = move |_| {
         spawn_local(async move {
-            match api::export_library(id).await {
+            match api::export_library(Some(id)).await {
                 Ok(Some(path)) => store.notify((store.tu().library_saved_to)(&path)),
                 Ok(None) => {}
                 Err(e) => store.error(e),

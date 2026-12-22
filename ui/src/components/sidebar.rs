@@ -59,6 +59,16 @@ pub fn Sidebar() -> impl IntoView {
         });
     };
 
+    let export_all = move |_| {
+        spawn_local(async move {
+            match api::export_library(None).await {
+                Ok(Some(path)) => store.notify((store.tu().libraries_saved_to)(&path)),
+                Ok(None) => {}
+                Err(e) => store.error(e),
+            }
+        });
+    };
+
     view! {
         <nav class="sidebar">
             <button class="brand" on:click=move |_| store.navigate(View::Home)>
@@ -108,6 +118,9 @@ pub fn Sidebar() -> impl IntoView {
                     </Show>
                 </div>
                 <button class="btn ghost small" on:click=import>{move || store.t().import_library}</button>
+                <Show when=move || !store.libraries.get().is_empty()>
+                    <button class="btn ghost small" on:click=export_all>{move || store.t().export_all}</button>
+                </Show>
             </div>
         </nav>
     }

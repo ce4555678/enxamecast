@@ -23,7 +23,7 @@ url = "2"
 rand = "0.9"
 tracing = "0.1"
 hex = "0.4"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "avif", "rayon"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 base64 = "0.22"
 
 [dev-dependencies]
