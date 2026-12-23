@@ -47,10 +47,11 @@ function Guide({ system, release }: { system: SystemId; release: Release }) {
   )
 }
 
-export function Downloads({ release, detected }: { release: Release; detected: SystemId | null }) {
+export function Downloads({ release, detected }: { release: Release; detected: SystemId | null | undefined }) {
   const t = useT()
   const lang = useLang()
-  const [system, setSystem] = useState<SystemId>(detected ?? 'windows')
+  const [chosen, setChosen] = useState<SystemId | null>(null)
+  const system = chosen ?? detected ?? 'windows'
   const { best, alt } = ADVICE[system]
   const file = release.files[best]
 
@@ -59,14 +60,14 @@ export function Downloads({ release, detected }: { release: Release; detected: S
       <div className="wrap">
         <h2 id="dl-title">{t.dlTitle}</h2>
         <p className="lead">
-          {t.dlVersion(release.version)}. {detected ? t.dlDetected : t.dlUnsupported}
+          {t.dlVersion(release.version)}. {detected ? t.dlDetected : detected === null && t.dlUnsupported}
         </p>
 
         <fieldset className="systems">
           <legend>{t.dlChoose}</legend>
           {SYSTEMS.map((id) => (
             <label key={id}>
-              <input type="radio" name="system" checked={system === id} onChange={() => setSystem(id)} />
+              <input type="radio" name="system" checked={system === id} onChange={() => setChosen(id)} />
               <span>
                 <strong>{t.systems[id].name}</strong>
                 {t.systems[id].detail}

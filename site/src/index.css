@@ -1,7 +1,8 @@
 @import '@fontsource-variable/big-shoulders-display';
 
 /* Site do Enxamecast. A paleta e as letras são as do app (ui/styles.css).
- * O topo é um letreiro cor de mel com o favo; o resto fica quieto, em própolis. */
+ * A barra é escura, para a logo laranja aparecer; abaixo dela vem o letreiro cor de mel
+ * com o favo, e o resto fica quieto, em própolis. */
 :root {
   --propolis: #17120c;
   --wax: #211a12;
@@ -21,6 +22,7 @@
   background: var(--propolis);
   color-scheme: dark;
   scroll-behavior: smooth;
+  scroll-padding-top: 72px;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -33,7 +35,7 @@ img { display: block; max-width: 100%; height: auto; }
 a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 3px solid var(--honey); outline-offset: 3px; border-radius: 4px; }
-.masthead :focus-visible, .hero :focus-visible, .best :focus-visible { outline-color: var(--ink); }
+.hero :focus-visible, .best :focus-visible { outline-color: var(--ink); }
 #content:focus { outline: none; }
 
 h1, h2, h3 { font-family: var(--display); font-weight: 800; line-height: 1; text-wrap: balance; }
@@ -55,24 +57,27 @@ h3 { font-size: 1.7rem; font-weight: 700; }
 .btn .size { font-weight: 400; color: #d8c8a8; font-size: 1rem; }
 
 /* ---------- letreiro ---------- */
-.masthead, .hero { background: var(--honey); color: var(--ink); }
-.hero { padding-bottom: clamp(32px, 5vw, 64px); }
-.top { display: flex; align-items: center; gap: 12px 28px; padding-block: 20px; }
-.brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 1.7rem; line-height: 1; text-decoration: none; }
-.logo { flex: none; width: 44px; height: 44px; }
-.top nav { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-left: auto; font-weight: 500; }
-.top nav a { text-decoration: none; padding: 6px 0; }
-.top nav a:hover { text-decoration: underline; }
-.top select {
-  appearance: none; min-height: 40px; padding: 6px 34px 6px 12px; border: 1.5px solid var(--ink); border-radius: 8px; font-weight: 500; cursor: pointer;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1.5 5 5 5-5' fill='none' stroke='%231d1200' stroke-width='1.8'/%3E%3C/svg%3E") right 12px center / 11px no-repeat;
-}
-.top option { background: var(--pollen); color: var(--ink); }
+.masthead { position: sticky; top: 0; z-index: 1; background: var(--propolis); }
+.top { display: flex; align-items: center; gap: 8px 28px; padding-block: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 1.8rem; line-height: 1; text-decoration: none; }
+/* A arte tem 6% de margem interna: o recuo alinha o quadrado ao texto da página. */
+.logo { flex: none; width: 48px; height: 48px; margin-left: -3px; }
+.sections { display: flex; align-items: center; gap: 4px 26px; margin-left: auto; font-weight: 500; }
+.sections a, .langs a { white-space: nowrap; text-decoration: none; padding: 8px 0; }
+.sections a:hover, .langs a:hover { text-decoration: underline; }
+.sections .get { padding: 8px 18px; border-radius: 8px; background: var(--honey); color: var(--ink); font-weight: 600; }
+.sections .get:hover { background: #ffbd3d; text-decoration: none; }
+.langs { display: flex; margin-right: -8px; }
+.langs a { min-width: 36px; text-align: center; color: var(--straw); font-weight: 500; }
+.langs a[aria-current] { color: var(--pollen); font-weight: 600; text-decoration: underline; text-decoration-color: var(--honey); text-decoration-thickness: 2px; }
 
-.pitch { display: grid; grid-template-columns: 1.75fr 1fr; gap: 28px var(--gap); align-items: end; padding-block: clamp(28px, 4vw, 56px) clamp(32px, 4vw, 52px); }
-h1 { font-size: clamp(3.4rem, 8vw, 7.1rem); font-weight: 900; line-height: 0.93; letter-spacing: -0.012em; }
-.pitch-side { display: grid; gap: 20px; font-size: 1.1875rem; line-height: 1.5; }
-.cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; font-size: 1.0625rem; }
+.hero { background: var(--honey); color: var(--ink); padding-bottom: clamp(32px, 5vw, 64px); }
+/* O título é o letreiro: uma linha de ponta a ponta quando cabe. */
+.pitch { display: grid; grid-template-columns: 1.35fr 1fr; gap: 24px var(--gap); align-items: start; padding-block: clamp(32px, 4vw, 56px) clamp(36px, 4.5vw, 60px); }
+h1 { grid-column: 1 / -1; font-size: min(6.8vw, 5.4rem); font-weight: 900; line-height: 0.93; letter-spacing: -0.012em; }
+.pitch .lead { font-size: 1.25rem; line-height: 1.5; max-width: 58ch; }
+.act { display: grid; gap: 14px; }
+.cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; }
 .facts { font-size: 1rem; }
 
 /* ---------- favo ---------- */
@@ -172,17 +177,27 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16
 
 @media (max-width: 960px) {
   .pitch, .how, .lib-text, .know, .advice { grid-template-columns: minmax(0, 1fr); }
+  h1 { font-size: clamp(2.8rem, 13vw, 5.6rem); }
+  .sections .wide { display: none; }
   .systems { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 720px) {
+  /* Duas linhas fixas comeriam a tela do celular: o topo rola junto. */
+  .masthead { position: static; }
   .top { flex-wrap: wrap; justify-content: space-between; }
-  .top nav { order: 3; width: 100%; margin: 0; gap: 0 20px; }
-  .top nav a { padding: 8px 0; }
-  .top nav .wide { display: none; }
+  .top { column-gap: 12px; }
+  .sections { order: 3; width: 100%; margin: 0; gap: 0 20px; }
+  .sections .get { margin-left: auto; }
+  :root { scroll-padding-top: 0; }
   /* No celular, a captura inteira ficaria ilegível: mostra só a área principal. */
   .how img, .libraries img { width: 100%; aspect-ratio: 1; object-fit: cover; object-position: 67% 0; }
 }
 @media (max-width: 420px) {
+  .brand { gap: 8px; font-size: 1.55rem; }
+  .logo { width: 42px; height: 42px; }
+  .langs a { min-width: 33px; }
+  .sections { gap: 0 12px; font-size: 0.9rem; }
+  .sections .get { padding-inline: 11px; }
   .systems { grid-template-columns: minmax(0, 1fr); }
   .readout { flex-wrap: wrap; gap: 4px 28px; }
 }

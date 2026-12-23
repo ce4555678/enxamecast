@@ -1,7 +1,7 @@
 import type { Dict } from './en'
 
 export const ptBR: Dict = {
-  metaTitle: 'Enxamecast: assista enquanto o torrent chega',
+  metaTitle: 'Enxamecast: assista a torrents sem esperar o download',
   metaDescription:
     'Programa gratuito para Windows e Linux que abre um link magnet e toca o vídeo na própria janela, guardando só um pedaço na memória.',
   skip: 'Ir para o conteúdo',

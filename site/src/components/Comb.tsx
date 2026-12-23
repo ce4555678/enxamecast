@@ -14,6 +14,7 @@ function useMedia(query: string) {
       return () => m.removeEventListener('change', cb)
     },
     () => matchMedia(query).matches,
+    () => false,
   )
 }
 
@@ -30,7 +31,10 @@ export function Comb() {
   const t = useT()
   const lang = useLang()
   const [state, dispatch] = useReducer(reducer, undefined, initialBuffer)
-  const [playing, setPlaying] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches)
+  // Até a pessoa escolher, anda sozinho, a não ser que ela prefira menos movimento.
+  const [choice, setChoice] = useState<boolean | null>(null)
+  const reduced = useMedia('(prefers-reduced-motion: reduce)')
+  const playing = choice ?? !reduced
   const rows = useMedia('(max-width: 720px)') ? 8 : 4
   const cols = CELLS / rows
   const ended = state.pos >= CELLS - 1
@@ -58,7 +62,7 @@ export function Comb() {
 
   function togglePlay() {
     if (ended) dispatch({ type: 'seek', pos: 0 })
-    setPlaying(ended || !playing)
+    setChoice(ended || !playing)
   }
 
   return (
