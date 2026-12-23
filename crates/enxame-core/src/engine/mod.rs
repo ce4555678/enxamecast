@@ -39,6 +39,8 @@ pub const METADATA_TIMEOUT: Duration = Duration::from_secs(120);
 pub const IDLE_RELEASE_AFTER: Duration = Duration::from_secs(90);
 const READ_CHUNK: usize = 256 * 1024;
 const MAX_REFETCH_PER_READER: u32 = 4;
+/// How often a reader waiting for a piece checks whether the torrent was reopened.
+const REOPEN_CHECK: Duration = Duration::from_secs(1);
 
 /// Metadata resolved from a magnet.
 pub struct Resolved {
@@ -603,7 +605,18 @@ impl FileReader {
             let mut buf = vec![0u8; want];
             let (stream, number) = self.inner.as_mut().unwrap();
             let number = *number;
-            match stream.read(&mut buf).await {
+            // A reader waiting on a torrent that another reader reopened would never be woken.
+            let read = match tokio::time::timeout(REOPEN_CHECK, stream.read(&mut buf)).await {
+                Ok(r) => r,
+                Err(_) => {
+                    let current = self.torrent.current.read().as_ref().map(|c| c.3);
+                    if current != Some(number) {
+                        self.inner = None;
+                    }
+                    continue;
+                }
+            };
+            match read {
                 Ok(0) => return Ok(None),
                 Ok(n) => {
                     buf.truncate(n);
@@ -623,7 +636,8 @@ impl FileReader {
                     let msg = format!("{e:#}");
                     let recoverable = msg.contains(PIECE_EVICTED)
                         || msg.contains("invalid state")
-                        || msg.contains("torrent is not live");
+                        || msg.contains("torrent is not live")
+                        || msg.contains("neither paused nor live");
                     if recoverable && self.refetches < MAX_REFETCH_PER_READER {
                         self.refetches += 1;
                         self.engine.refetch(&self.torrent, number).await?;

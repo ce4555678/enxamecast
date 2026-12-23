@@ -361,7 +361,6 @@ impl ManagedTorrent {
             torrent: self,
             metadata,
         };
-        s.torrent.maybe_reconnect_needed_peers_for_file(file_id);
         streams.streams.insert(
             s.stream_id,
             StreamState {
@@ -372,6 +371,9 @@ impl ManagedTorrent {
                 file_abs_offset: fd_offset,
             },
         );
+        // ENXAMECAST: only after the stream is registered, so that a peer disconnecting right now
+        // either sees the stream or is seen here.
+        s.torrent.maybe_reconnect_needed_peers_for_file(file_id);
 
         debug!(stream_id = s.stream_id, file_id, "started stream");
 
