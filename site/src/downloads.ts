@@ -26,18 +26,18 @@ export const ADVICE: Record<SystemId, { best: FileKind; alt?: FileKind }> = {
   linux: { best: 'appimage' },
 }
 
-const asset = (name: string, size: number): Asset => ({ name, size, url: `${REPO}/releases/download/v0.1.1/${name}` })
+const asset = (name: string, size: number): Asset => ({ name, size, url: `${REPO}/releases/download/v0.1.3/${name}` })
 
 /** Usada até o GitHub responder, ou se ele não responder. */
 export const FALLBACK: Release = {
-  version: '0.1.1',
-  url: `${REPO}/releases/tag/v0.1.1`,
+  version: '0.1.3',
+  url: `${REPO}/releases/tag/v0.1.3`,
   files: {
-    exe: asset('Enxamecast_0.1.1_x64-setup.exe', 6836918),
-    msi: asset('Enxamecast_0.1.1_x64_en-US.msi', 9392128),
-    deb: asset('Enxamecast_0.1.1_amd64.deb', 9762826),
-    rpm: asset('Enxamecast-0.1.1-1.x86_64.rpm', 9767758),
-    appimage: asset('Enxamecast_0.1.1_amd64.AppImage', 87431672),
+    exe: asset('Enxamecast_0.1.3_x64-setup.exe', 65186141),
+    msi: asset('Enxamecast_0.1.3_x64_en-US.msi', 89505792),
+    deb: asset('Enxamecast_0.1.3_amd64.deb', 10196968),
+    rpm: asset('Enxamecast-0.1.3-1.x86_64.rpm', 10201486),
+    appimage: asset('Enxamecast_0.1.3_amd64.AppImage', 215554552),
   },
 }
 
