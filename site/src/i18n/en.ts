@@ -2,7 +2,7 @@ import type { FileKind, SystemId } from '../downloads'
 
 /** Inglês é o idioma de referência: os outros precisam ter exatamente os mesmos textos. */
 export const en = {
-  metaTitle: 'Enxamecast: watch while the torrent arrives',
+  metaTitle: 'Enxamecast: stream torrents on Windows and Linux',
   metaDescription:
     'A free app for Windows and Linux that opens a magnet link and plays the video in its own window, keeping only a slice in memory.',
   skip: 'Skip to content',

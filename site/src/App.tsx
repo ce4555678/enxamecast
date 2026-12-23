@@ -1,27 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Comb } from './components/Comb'
 import { Downloads } from './components/Downloads'
 import { ADVICE, FALLBACK, REPO, detectSystem, fetchLatest } from './downloads'
-import { LANGS, LangContext, initialLang, saveLang, type Lang } from './i18n'
+import { LANGS, LangContext, rootFrom, saveLang, type Lang } from './i18n'
 
-/** A mesma arte do ícone do app (assets/icon.svg), que também é o favicon. */
-function Logo() {
-  return <img className="logo" src={`${import.meta.env.BASE_URL}favicon.svg`} width={44} height={44} alt="" />
-}
+const subscribe = () => () => {}
 
-const shot = (name: string, lang: Lang) => `${import.meta.env.BASE_URL}telas/${name}-${lang}.webp`
-
-export default function App() {
-  const [lang, setLang] = useState<Lang>(initialLang)
+export default function App({ lang }: { lang: Lang }) {
   const [release, setRelease] = useState(FALLBACK)
-  const [detected] = useState(() => detectSystem())
+  // `undefined` no HTML pronto e na hidratação: o sistema só se conhece no navegador.
+  const detected = useSyncExternalStore(subscribe, () => detectSystem(), () => undefined)
   const t = LANGS[lang].dict
-
-  useEffect(() => {
-    document.documentElement.lang = lang
-    document.title = t.metaTitle
-    document.querySelector('meta[name="description"]')?.setAttribute('content', t.metaDescription)
-  }, [lang, t])
+  const root = rootFrom(lang)
+  const shot = (name: string) => `${root}telas/${name}-${lang}.webp`
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -30,31 +21,37 @@ export default function App() {
     return () => ctrl.abort()
   }, [])
 
-  function changeLang(next: Lang) {
-    setLang(next)
-    saveLang(next)
-  }
-
   return (
     <LangContext value={lang}>
       <a className="skip" href="#content">{t.skip}</a>
       <header className="masthead">
         <div className="top wrap">
           <a className="brand" href="./">
-            <Logo />
+            {/* A mesma arte do ícone do app (assets/icon.svg), que também é o favicon. */}
+            <img className="logo" src={`${root}favicon.svg`} width={48} height={48} alt="" />
             Enxamecast
           </a>
-          <nav>
+          <nav className="sections">
             <a href="#how">{t.navHow}</a>
             <a href="#libraries">{t.navLibraries}</a>
-            <a href="#download">{t.navDownload}</a>
             <a className="wide" href={REPO}>{t.source}</a>
+            <a className="get" href="#download">{t.navDownload}</a>
           </nav>
-          <select aria-label={t.language} value={lang} onChange={(e) => changeLang(e.target.value as Lang)}>
+          <nav className="langs" aria-label={t.language}>
             {(Object.keys(LANGS) as Lang[]).map((l) => (
-              <option key={l} value={l} lang={l}>{LANGS[l].name}</option>
+              <a
+                key={l}
+                href={`${root}${LANGS[l].path}`}
+                hrefLang={l}
+                lang={l}
+                title={LANGS[l].name}
+                aria-current={l === lang ? 'page' : undefined}
+                onClick={() => saveLang(l)}
+              >
+                {LANGS[l].short}
+              </a>
             ))}
-          </select>
+          </nav>
         </div>
       </header>
 
@@ -62,8 +59,8 @@ export default function App() {
         <div className="hero">
           <div className="pitch wrap">
             <h1>{t.heroTitle}</h1>
-            <div className="pitch-side">
-              <p>{t.heroLead}</p>
+            <p className="lead">{t.heroLead}</p>
+            <div className="act">
               <div className="cta">
                 {detected ? (
                   <a
@@ -99,7 +96,7 @@ export default function App() {
               ))}
             </ol>
           </div>
-          <img src={shot('home', lang)} alt={t.homeAlt} width={2200} height={1440} loading="lazy" />
+          <img src={shot('home')} alt={t.homeAlt} width={2200} height={1440} loading="lazy" />
         </section>
 
         <section className="libraries wrap" id="libraries" aria-labelledby="lib-title">
@@ -110,7 +107,7 @@ export default function App() {
               <p className="muted">{t.libNote}</p>
             </div>
           </div>
-          <img src={shot('library', lang)} alt={t.libAlt} width={2200} height={1440} loading="lazy" />
+          <img src={shot('library')} alt={t.libAlt} width={2200} height={1440} loading="lazy" />
         </section>
 
         <section className="know wrap" aria-labelledby="know-title">

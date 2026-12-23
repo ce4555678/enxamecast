@@ -5,49 +5,39 @@ import { ptBR } from './pt-BR'
 
 export type Lang = 'en' | 'pt-BR' | 'es'
 
+interface LangInfo {
+  name: string
+  short: string
+  dict: Dict
+  terms: string
+  /** Pasta da página no site; o inglês fica na raiz. */
+  path: string
+  locale: string
+}
+
 /** Para acrescentar um idioma: crie o arquivo com tipo `Dict` e registre aqui. */
-export const LANGS: Record<Lang, { name: string; dict: Dict; terms: string }> = {
-  en: { name: 'English', dict: en, terms: 'TERMS.md' },
-  'pt-BR': { name: 'Português', dict: ptBR, terms: 'TERMOS.md' },
-  es: { name: 'Español', dict: es, terms: 'TERMINOS.md' },
+export const LANGS: Record<Lang, LangInfo> = {
+  en: { name: 'English', short: 'EN', dict: en, terms: 'TERMS.md', path: '', locale: 'en_US' },
+  'pt-BR': { name: 'Português', short: 'PT', dict: ptBR, terms: 'TERMOS.md', path: 'pt-br/', locale: 'pt_BR' },
+  es: { name: 'Español', short: 'ES', dict: es, terms: 'TERMINOS.md', path: 'es/', locale: 'es_ES' },
 }
 
-const STORAGE_KEY = 'enxamecast.site.lang'
+export const STORAGE_KEY = 'enxamecast.site.lang'
 
-/** "pt-PT" → "pt-BR", "es-MX" → "es"; `undefined` se não houver tradução. */
-function match(code: string | null): Lang | undefined {
-  const base = code?.toLowerCase().split('-')[0]
-  return (Object.keys(LANGS) as Lang[]).find((l) => l.toLowerCase().split('-')[0] === base)
+/** O endereço decide o idioma: cada um tem a sua página. */
+export function langFromPath(pathname = location.pathname): Lang {
+  return (Object.keys(LANGS) as Lang[]).find((l) => LANGS[l].path && pathname.includes(`/${LANGS[l].path}`)) ?? 'en'
 }
 
-/** Ordem: `?lang=` do endereço, escolha salva, idiomas do navegador, inglês. */
-export function initialLang(): Lang {
-  const fromUrl = match(new URLSearchParams(location.search).get('lang'))
-  if (fromUrl) return fromUrl
-  try {
-    const saved = match(localStorage.getItem(STORAGE_KEY))
-    if (saved) return saved
-  } catch {
-    // Armazenamento bloqueado: segue com o idioma do navegador.
-  }
-  for (const code of navigator.languages) {
-    const found = match(code)
-    if (found) return found
-  }
-  return 'en'
-}
+/** Raiz do site vista da página de um idioma. Relativa, para o build servir em qualquer pasta. */
+export const rootFrom = (lang: Lang) => (import.meta.env.DEV ? '/' : LANGS[lang].path ? '../' : './')
 
+/** Guarda a escolha, para a raiz do site não voltar ao idioma do navegador. */
 export function saveLang(lang: Lang) {
   try {
     localStorage.setItem(STORAGE_KEY, lang)
   } catch {
     // Sem armazenamento, a escolha vale só para esta visita.
-  }
-  // Um `?lang=` antigo no endereço venceria a escolha nova ao recarregar.
-  const url = new URL(location.href)
-  if (url.searchParams.has('lang')) {
-    url.searchParams.set('lang', lang)
-    history.replaceState(null, '', url)
   }
 }
 
