@@ -1,15 +1,15 @@
-//! Banco SQLite do app: torrents conhecidos, bibliotecas, progresso e configurações.
+//! The app's SQLite database: known torrents, libraries, progress and settings.
 //!
-//! O mesmo esquema (`SCHEMA`) é usado nos arquivos de biblioteca exportados,
-//! então um arquivo exportado é um banco SQLite comum que dá para abrir em
-//! qualquer ferramenta.
+//! The same schema (`SCHEMA`) is used in exported library files, so an
+//! exported file is an ordinary SQLite database that can be opened in
+//! any tool.
 
 use enxame_shared::tr;
 use std::path::Path;
 
 use anyhow::{bail, Context};
 use enxame_shared::{
-    is_video_name, Library, LibraryItem, MediaMeta, RecentTorrent, Settings, TorrentFile, TorrentInfo,
+    is_video_name, Category, Library, LibraryItem, MediaMeta, RecentTorrent, Settings, TorrentFile, TorrentInfo,
     MAX_BUFFER_MB, MIN_BUFFER_MB,
 };
 use parking_lot::Mutex;
@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS libraries (
     name        TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    cover       BLOB
 );
 CREATE TABLE IF NOT EXISTS library_items (
     id         INTEGER PRIMARY KEY,
@@ -56,7 +57,7 @@ CREATE TABLE IF NOT EXISTS library_items (
 CREATE INDEX IF NOT EXISTS idx_library_items_library ON library_items(library_id);
 "#;
 
-/// Tabelas que só existem no banco do app (não vão para os arquivos exportados).
+/// Tables that exist only in the app's database (they do not go into exported files).
 const LOCAL_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS playback (
     info_hash    TEXT NOT NULL,
@@ -72,7 +73,7 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 "#;
 
-/// Título, descrição e imagens que a pessoa preenche. Vai também para os arquivos exportados.
+/// Title, description and images the user fills in. Also goes into exported files.
 pub const MEDIA_META_SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS media_meta (
     info_hash  TEXT NOT NULL,
@@ -86,13 +87,38 @@ CREATE TABLE IF NOT EXISTS media_meta (
 );
 "#;
 
-const SCHEMA_VERSION: i64 = 1;
+/// Categories the user creates and assigns to videos. Also go into exported files.
+///
+/// They are tied to the video (`info_hash` + `file_index`), like `media_meta`: the same video
+/// has the same categories in any library.
+pub const CATEGORIES_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS categories (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    -- Lowercase name (from Rust, which handles accents; SQLite's NOCASE only handles ASCII).
+    name_key   TEXT NOT NULL UNIQUE,
+    color      TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS media_categories (
+    info_hash   TEXT NOT NULL,
+    file_index  INTEGER NOT NULL,
+    category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    PRIMARY KEY (info_hash, file_index, category_id)
+);
+CREATE INDEX IF NOT EXISTS idx_media_categories_category ON media_categories(category_id);
+"#;
+
+/// Maximum number of categories (in the app and in an imported file).
+pub const MAX_CATEGORIES: usize = 1000;
+
+const SCHEMA_VERSION: i64 = 2;
 
 pub struct Db {
     conn: Mutex<Connection>,
 }
 
-/// Torrent guardado no banco, com o arquivo .torrent em cache (abre sem buscar metadados de novo).
+/// Torrent stored in the database, with the .torrent file cached (opens without refetching metadata).
 pub struct StoredTorrent {
     pub info: TorrentInfo,
     pub torrent_file: Option<Vec<u8>>,
@@ -113,16 +139,21 @@ impl Db {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "journal_mode", "WAL").ok();
         conn.execute_batch(SCHEMA)?;
-        // Versões antigas guardavam metadados buscados na internet (TMDB, Wikidata).
-        // Eram só cache: a tabela recomeça, agora com o que a pessoa preenche.
+        // Old versions stored metadata fetched from the internet (TMDB, Wikidata).
+        // It was only a cache: the table starts over, now with what the user fills in.
         let old_meta = conn
             .prepare("SELECT 1 FROM pragma_table_info('media_meta') WHERE name = 'kind'")?
             .exists([])?;
         if old_meta {
             conn.execute_batch("DROP TABLE media_meta")?;
         }
+        // Version 2: library cover.
+        if !column_exists(&conn, "libraries", "cover")? {
+            conn.execute_batch("ALTER TABLE libraries ADD COLUMN cover BLOB")?;
+        }
         conn.execute_batch(LOCAL_SCHEMA)?;
         conn.execute_batch(MEDIA_META_SCHEMA)?;
+        conn.execute_batch(CATEGORIES_SCHEMA)?;
         conn.execute("DELETE FROM settings WHERE key = 'tmdb_key'", [])?;
         conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         Ok(Self {
@@ -130,7 +161,7 @@ impl Db {
         })
     }
 
-    /// Acesso direto à conexão (usado pela exportação/importação).
+    /// Direct access to the connection (used by export/import).
     pub fn with_conn<R>(&self, f: impl FnOnce(&mut Connection) -> R) -> R {
         f(&mut self.conn.lock())
     }
@@ -181,7 +212,7 @@ impl Db {
         })
     }
 
-    /// Tira o torrent dos recentes. Se ele não estiver em nenhuma biblioteca, apaga de vez.
+    /// Removes the torrent from recents. If it is not in any library, deletes it for good.
     pub fn forget_torrent(&self, info_hash: &str) -> anyhow::Result<()> {
         self.with_conn(|c| {
             let tx = c.transaction()?;
@@ -193,6 +224,7 @@ impl Db {
             if used == 0 {
                 tx.execute("DELETE FROM playback WHERE info_hash = ?1", [info_hash])?;
                 tx.execute("DELETE FROM media_meta WHERE info_hash = ?1", [info_hash])?;
+                tx.execute("DELETE FROM media_categories WHERE info_hash = ?1", [info_hash])?;
                 tx.execute("DELETE FROM torrents WHERE info_hash = ?1", [info_hash])?;
             } else {
                 tx.execute(
@@ -205,13 +237,14 @@ impl Db {
         })
     }
 
-    // ---------- bibliotecas ----------
+    // ---------- libraries ----------
 
     pub fn list_libraries(&self) -> anyhow::Result<Vec<Library>> {
         self.with_conn(|c| {
             let mut st = c.prepare(
                 "SELECT l.id, l.name, l.description, l.created_at, l.updated_at,
-                        (SELECT count(*) FROM library_items i WHERE i.library_id = l.id)
+                        (SELECT count(*) FROM library_items i WHERE i.library_id = l.id),
+                        l.cover IS NOT NULL
                  FROM libraries l ORDER BY l.name COLLATE NOCASE",
             )?;
             let rows = st.query_map([], library_from_row)?;
@@ -265,7 +298,9 @@ impl Db {
         self.with_conn(|c| {
             let mut st = c.prepare(
                 "SELECT i.id, i.library_id, i.info_hash, i.file_index, i.title, i.notes, i.added_at,
-                        coalesce(f.size, 0), t.name
+                        coalesce(f.size, 0), t.name,
+                        (SELECT group_concat(mc.category_id) FROM media_categories mc
+                         WHERE mc.info_hash = i.info_hash AND mc.file_index = i.file_index)
                  FROM library_items i
                  JOIN torrents t ON t.info_hash = i.info_hash
                  LEFT JOIN torrent_files f ON f.info_hash = i.info_hash AND f.file_index = i.file_index
@@ -283,13 +318,14 @@ impl Db {
                     added_at: r.get(6)?,
                     size: r.get::<_, i64>(7)? as u64,
                     torrent_name: r.get(8)?,
+                    category_ids: parse_id_list(r.get::<_, Option<String>>(9)?.as_deref()),
                 })
             })?;
             Ok(rows.collect::<Result<Vec<_>, _>>()?)
         })
     }
 
-    /// Adiciona um vídeo de um torrent à biblioteca. Devolve `false` se já estava lá.
+    /// Adds a torrent's video to the library. Returns `false` if it was already there.
     pub fn add_library_item(
         &self,
         library_id: i64,
@@ -344,7 +380,143 @@ impl Db {
         })
     }
 
-    // ---------- progresso ----------
+    /// Stores (or deletes, with `None`) the library cover, already converted with `artwork::to_jpeg`.
+    pub fn set_library_cover(&self, id: i64, jpeg: Option<&[u8]>) -> anyhow::Result<()> {
+        self.with_conn(|c| {
+            let n = c.execute(
+                "UPDATE libraries SET cover = ?2, updated_at = datetime('now') WHERE id = ?1",
+                params![id, jpeg],
+            )?;
+            if n == 0 {
+                bail!(tr!("Biblioteca não encontrada.", "Library not found.", "Biblioteca no encontrada."));
+            }
+            Ok(())
+        })
+    }
+
+    /// Library cover, as stored.
+    pub fn library_cover(&self, id: i64) -> anyhow::Result<Option<Vec<u8>>> {
+        self.with_conn(|c| {
+            Ok(c.query_row("SELECT cover FROM libraries WHERE id = ?1", [id], |r| {
+                r.get::<_, Option<Vec<u8>>>(0)
+            })
+            .optional()?
+            .flatten())
+        })
+    }
+
+    // ---------- categories ----------
+
+    pub fn list_categories(&self) -> anyhow::Result<Vec<Category>> {
+        self.with_conn(|c| {
+            let mut st = c.prepare(
+                "SELECT k.id, k.name, k.color,
+                        (SELECT count(*) FROM media_categories m WHERE m.category_id = k.id)
+                 FROM categories k ORDER BY k.name_key",
+            )?;
+            let rows = st.query_map([], category_from_row)?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+    }
+
+    /// Creates a category. If one with the same name already exists (ignoring
+    /// case), returns the existing one.
+    pub fn create_category(&self, name: &str, color: &str) -> anyhow::Result<Category> {
+        let name = clean_category_name(name)?;
+        let color = clean_color(color)?;
+        self.with_conn(|c| {
+            if let Some(id) = category_id_by_name(c, &name)? {
+                return get_category_in(c, id);
+            }
+            let count: i64 = c.query_row("SELECT count(*) FROM categories", [], |r| r.get(0))?;
+            if count as usize >= MAX_CATEGORIES {
+                bail!(tr!(
+                    "Limite de {MAX_CATEGORIES} categorias atingido.",
+                    "Limit of {MAX_CATEGORIES} categories reached.",
+                    "Se alcanzó el límite de {MAX_CATEGORIES} categorías."
+                ));
+            }
+            c.execute(
+                "INSERT INTO categories (name, name_key, color) VALUES (?1, ?2, ?3)",
+                params![name, category_key(&name), color],
+            )?;
+            get_category_in(c, c.last_insert_rowid())
+        })
+    }
+
+    pub fn update_category(&self, id: i64, name: &str, color: &str) -> anyhow::Result<Category> {
+        let name = clean_category_name(name)?;
+        let color = clean_color(color)?;
+        self.with_conn(|c| {
+            if category_id_by_name(c, &name)?.is_some_and(|other| other != id) {
+                bail!(tr!(
+                    "Já existe uma categoria com esse nome.",
+                    "A category with this name already exists.",
+                    "Ya existe una categoría con ese nombre."
+                ));
+            }
+            let n = c.execute(
+                "UPDATE categories SET name = ?2, name_key = ?3, color = ?4 WHERE id = ?1",
+                params![id, name, category_key(&name), color],
+            )?;
+            if n == 0 {
+                bail!(tr!("Categoria não encontrada.", "Category not found.", "Categoría no encontrada."));
+            }
+            get_category_in(c, id)
+        })
+    }
+
+    /// Deletes the category and removes it from all videos (the videos stay).
+    pub fn delete_category(&self, id: i64) -> anyhow::Result<()> {
+        self.with_conn(|c| {
+            c.execute("DELETE FROM categories WHERE id = ?1", [id])?;
+            Ok(())
+        })
+    }
+
+    /// Ids of a video's categories.
+    pub fn media_categories(&self, info_hash: &str, file_index: usize) -> anyhow::Result<Vec<i64>> {
+        self.with_conn(|c| {
+            let mut st = c.prepare(
+                "SELECT category_id FROM media_categories
+                 WHERE info_hash = ?1 AND file_index = ?2 ORDER BY category_id",
+            )?;
+            let rows = st.query_map(params![info_hash, file_index as i64], |r| r.get(0))?;
+            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+        })
+    }
+
+    /// Replaces a video's categories with those in the list (an empty list removes them all).
+    pub fn set_media_categories(
+        &self,
+        info_hash: &str,
+        file_index: usize,
+        category_ids: &[i64],
+    ) -> anyhow::Result<()> {
+        self.with_conn(|c| {
+            let tx = c.transaction()?;
+            tx.execute(
+                "DELETE FROM media_categories WHERE info_hash = ?1 AND file_index = ?2",
+                params![info_hash, file_index as i64],
+            )?;
+            for id in category_ids {
+                let exists = tx
+                    .prepare_cached("SELECT 1 FROM categories WHERE id = ?1")?
+                    .exists([id])?;
+                if !exists {
+                    bail!(tr!("Categoria não encontrada.", "Category not found.", "Categoría no encontrada."));
+                }
+                tx.execute(
+                    "INSERT OR IGNORE INTO media_categories (info_hash, file_index, category_id) VALUES (?1, ?2, ?3)",
+                    params![info_hash, file_index as i64, id],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    // ---------- progress ----------
 
     pub fn save_playback(
         &self,
@@ -370,7 +542,7 @@ impl Db {
         })
     }
 
-    /// Posição para continuar, se fizer sentido (passou do começo e não chegou no fim).
+    /// Position to resume from, if it makes sense (past the start and not at the end).
     pub fn resume_position(
         &self,
         info_hash: &str,
@@ -388,9 +560,9 @@ impl Db {
         })
     }
 
-    // ---------- informações dos vídeos (preenchidas pela pessoa) ----------
+    // ---------- video information (filled in by the user) ----------
 
-    /// Título, descrição e pôster dos vídeos de um torrent que têm alguma informação.
+    /// Title, description and poster of a torrent's videos that have any information.
     pub fn media_meta_for(&self, info_hash: &str) -> anyhow::Result<Vec<MediaMeta>> {
         self.with_conn(|c| {
             let mut st = c.prepare(
@@ -414,7 +586,7 @@ impl Db {
         })
     }
 
-    /// Grava título e descrição (sem mexer nas imagens).
+    /// Stores title and description (without touching the images).
     pub fn save_media_text(
         &self,
         info_hash: &str,
@@ -436,7 +608,7 @@ impl Db {
         })
     }
 
-    /// Grava (ou apaga, com `None`) o pôster ou a imagem de fundo, já convertidos.
+    /// Stores (or deletes, with `None`) the poster or background image, already converted.
     pub fn set_media_image(
         &self,
         info_hash: &str,
@@ -459,7 +631,7 @@ impl Db {
         })
     }
 
-    /// Pôster ou imagem de fundo, como está gravado.
+    /// Poster or background image, as stored.
     pub fn media_image(
         &self,
         info_hash: &str,
@@ -478,7 +650,7 @@ impl Db {
         })
     }
 
-    /// Imagens que ainda estão em AVIF.
+    /// Images still in AVIF.
     pub fn avif_images(&self) -> anyhow::Result<Vec<(String, usize, crate::artwork::ArtKind)>> {
         use crate::artwork::ArtKind;
         self.with_conn(|c| {
@@ -497,9 +669,9 @@ impl Db {
         })
     }
 
-    // ---------- termos de uso ----------
+    // ---------- terms of use ----------
 
-    /// `true` se a pessoa já aceitou a versão atual dos termos.
+    /// `true` if the user has already accepted the current version of the terms.
     pub fn terms_accepted(&self) -> anyhow::Result<bool> {
         self.with_conn(|c| {
             let v: Option<String> = c
@@ -530,7 +702,7 @@ impl Db {
         })
     }
 
-    // ---------- configurações ----------
+    // ---------- settings ----------
 
     pub fn settings(&self) -> anyhow::Result<Settings> {
         self.with_conn(|c| {
@@ -594,7 +766,7 @@ fn art_column(kind: crate::artwork::ArtKind) -> &'static str {
     }
 }
 
-/// `data:` URL de uma imagem gravada (JPEG, ou AVIF antigo que não deu para converter).
+/// `data:` URL of a stored image (JPEG, or an old AVIF that could not be converted).
 pub fn image_data_url(bytes: &[u8]) -> String {
     use base64::Engine;
     let mime = if crate::artwork::is_avif(bytes) { "avif" } else { "jpeg" };
@@ -615,7 +787,7 @@ fn meta_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<MediaMeta> {
     })
 }
 
-/// Linha sem nada preenchido não precisa existir.
+/// A row with nothing filled in does not need to exist.
 fn prune_meta(c: &Connection, info_hash: &str, file_index: usize) -> anyhow::Result<()> {
     c.execute(
         "DELETE FROM media_meta WHERE info_hash = ?1 AND file_index = ?2
@@ -623,6 +795,95 @@ fn prune_meta(c: &Connection, info_hash: &str, file_index: usize) -> anyhow::Res
         params![info_hash, file_index as i64],
     )?;
     Ok(())
+}
+
+pub(crate) fn column_exists(c: &Connection, table: &str, column: &str) -> anyhow::Result<bool> {
+    Ok(c
+        .prepare("SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2")?
+        .exists([table, column])?)
+}
+
+/// Comma-separated list of ids (output of `group_concat`).
+fn parse_id_list(s: Option<&str>) -> Vec<i64> {
+    let mut ids: Vec<i64> = s
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|p| p.trim().parse().ok())
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
+/// Category name: no line breaks or control characters, up to 60 characters.
+pub(crate) fn clean_category_name(name: &str) -> anyhow::Result<String> {
+    let n: String = name
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(60)
+        .collect();
+    if n.is_empty() {
+        bail!(tr!("O nome não pode ficar vazio.", "The name cannot be empty.", "El nombre no puede quedar vacío."));
+    }
+    Ok(n)
+}
+
+/// `#rrggbb` color (stored in lowercase) or empty.
+pub(crate) fn clean_color(color: &str) -> anyhow::Result<String> {
+    let c = color.trim();
+    if c.is_empty() {
+        return Ok(String::new());
+    }
+    let ok = c.len() == 7
+        && c.starts_with('#')
+        && c[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+    if !ok {
+        bail!(tr!(
+            "Cor inválida (use o formato #rrggbb).",
+            "Invalid color (use the #rrggbb format).",
+            "Color no válido (usa el formato #rrggbb)."
+        ));
+    }
+    Ok(c.to_ascii_lowercase())
+}
+
+/// Key used to compare category names ignoring case.
+pub(crate) fn category_key(name: &str) -> String {
+    name.to_lowercase()
+}
+
+pub(crate) fn category_id_by_name(c: &Connection, name: &str) -> anyhow::Result<Option<i64>> {
+    Ok(c.query_row(
+        "SELECT id FROM categories WHERE name_key = ?1",
+        [category_key(name)],
+        |r| r.get(0),
+    )
+    .optional()?)
+}
+
+fn category_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Category> {
+    Ok(Category {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        color: r.get(2)?,
+        item_count: r.get(3)?,
+    })
+}
+
+fn get_category_in(c: &Connection, id: i64) -> anyhow::Result<Category> {
+    c.query_row(
+        "SELECT k.id, k.name, k.color,
+                (SELECT count(*) FROM media_categories m WHERE m.category_id = k.id)
+         FROM categories k WHERE k.id = ?1",
+        [id],
+        category_from_row,
+    )
+    .optional()?
+    .with_context(|| tr!("Categoria não encontrada.", "Category not found.", "Categoría no encontrada."))
 }
 
 fn clean_name(name: &str) -> anyhow::Result<String> {
@@ -641,13 +902,15 @@ fn library_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Library> {
         created_at: r.get(3)?,
         updated_at: r.get(4)?,
         item_count: r.get(5)?,
+        has_cover: r.get(6)?,
     })
 }
 
 pub(crate) fn get_library_in(c: &Connection, id: i64) -> anyhow::Result<Option<Library>> {
     Ok(c.query_row(
         "SELECT l.id, l.name, l.description, l.created_at, l.updated_at,
-                (SELECT count(*) FROM library_items i WHERE i.library_id = l.id)
+                (SELECT count(*) FROM library_items i WHERE i.library_id = l.id),
+                l.cover IS NOT NULL
          FROM libraries l WHERE l.id = ?1",
         [id],
         library_from_row,
@@ -745,7 +1008,7 @@ pub(crate) fn get_torrent_in(
     }))
 }
 
-/// 0 é "sem limite"; qualquer outro valor fica entre o mínimo aceito e 1 Gbps.
+/// 0 means "no limit"; any other value is kept between the accepted minimum and 1 Gbps.
 fn normalize_upload_limit(kbps: u32) -> u32 {
     if kbps == 0 {
         0
@@ -798,7 +1061,7 @@ mod tests {
         let t = db.get_torrent(H).unwrap().unwrap();
         assert_eq!(t.info, sample_info(H));
         assert_eq!(t.torrent_file.as_deref(), Some(&b"d4:infoe"[..]));
-        // Atualizar sem arquivo .torrent mantém o que estava em cache.
+        // Updating without a .torrent file keeps what was cached.
         db.upsert_torrent(&sample_info(H), None).unwrap();
         assert!(db.get_torrent(H).unwrap().unwrap().torrent_file.is_some());
     }
@@ -823,7 +1086,7 @@ mod tests {
         assert_eq!(items[0].size, 200);
         assert_eq!(db.list_libraries().unwrap()[0].item_count, 1);
 
-        // Esquecer um torrent que está numa biblioteca só tira dos recentes.
+        // Forgetting a torrent that is in a library only removes it from recents.
         db.touch_torrent(H).unwrap();
         db.forget_torrent(H).unwrap();
         assert!(db.get_torrent(H).unwrap().is_some());
@@ -836,6 +1099,94 @@ mod tests {
         assert!(db.list_libraries().unwrap().is_empty());
         db.forget_torrent(H).unwrap();
         assert!(db.get_torrent(H).unwrap().is_none());
+    }
+
+    #[test]
+    fn categories() {
+        let db = Db::open_in_memory().unwrap();
+        db.upsert_torrent(&sample_info(H), None).unwrap();
+        let lib = db.create_library("Filmes", "").unwrap();
+        db.add_library_item(lib.id, H, 0, "Sintel").unwrap();
+
+        let doc = db.create_category("  Documentário\n ", "#AABBCC").unwrap();
+        assert_eq!((doc.name.as_str(), doc.color.as_str()), ("Documentário", "#aabbcc"));
+        // The same name ignoring case returns the same category.
+        assert_eq!(db.create_category("DOCUMENTÁRIO", "").unwrap().id, doc.id);
+        assert!(db.create_category(" ", "").is_err());
+        assert!(db.create_category("x", "red").is_err());
+        let anim = db.create_category("Animação", "").unwrap();
+        assert!(db.update_category(anim.id, "documentário", "").is_err(), "nome repetido");
+        let anim = db.update_category(anim.id, "Animação 3D", "#00ff00").unwrap();
+        assert_eq!(anim.name, "Animação 3D");
+
+        db.set_media_categories(H, 0, &[anim.id, doc.id]).unwrap();
+        assert!(db.set_media_categories(H, 0, &[999]).is_err());
+        let mut ids = vec![anim.id, doc.id];
+        ids.sort();
+        assert_eq!(db.media_categories(H, 0).unwrap(), ids, "erro não apaga o que estava");
+        assert_eq!(db.library_items(lib.id).unwrap()[0].category_ids, ids);
+        let list = db.list_categories().unwrap();
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().all(|c| c.item_count == 1));
+
+        // Deleting the category removes it from the videos, but the video stays.
+        db.delete_category(doc.id).unwrap();
+        assert_eq!(db.media_categories(H, 0).unwrap(), vec![anim.id]);
+        db.set_media_categories(H, 0, &[]).unwrap();
+        assert!(db.library_items(lib.id).unwrap()[0].category_ids.is_empty());
+
+        // Forgetting a torrent outside the libraries deletes its categories.
+        db.set_media_categories(H, 0, &[anim.id]).unwrap();
+        db.delete_library(lib.id).unwrap();
+        db.forget_torrent(H).unwrap();
+        assert!(db.media_categories(H, 0).unwrap().is_empty());
+        assert_eq!(db.list_categories().unwrap()[0].item_count, 0);
+    }
+
+    #[test]
+    fn library_cover() {
+        let db = Db::open_in_memory().unwrap();
+        let lib = db.create_library("Filmes", "").unwrap();
+        assert!(!lib.has_cover);
+        db.set_library_cover(lib.id, Some(b"jpeg")).unwrap();
+        assert!(db.get_library(lib.id).unwrap().unwrap().has_cover);
+        assert!(db.list_libraries().unwrap()[0].has_cover);
+        assert_eq!(db.library_cover(lib.id).unwrap().as_deref(), Some(&b"jpeg"[..]));
+        db.set_library_cover(lib.id, None).unwrap();
+        assert!(db.library_cover(lib.id).unwrap().is_none());
+        assert!(db.set_library_cover(999, None).is_err());
+    }
+
+    #[test]
+    fn migrates_v1_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("enxamecast.db");
+        {
+            // Database as version 0.1.1 created it: `libraries` without the `cover` column.
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE libraries (
+                    id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+                 INSERT INTO libraries (name) VALUES ('Antiga');
+                 PRAGMA user_version = 1;",
+            )
+            .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        let libs = db.list_libraries().unwrap();
+        assert_eq!(libs[0].name, "Antiga");
+        assert!(!libs[0].has_cover);
+        db.set_library_cover(libs[0].id, Some(b"x")).unwrap();
+        db.create_category("Nova", "").unwrap();
+        drop(db);
+        // Opening again does not try to migrate a second time.
+        let db = Db::open(&path).unwrap();
+        assert!(db.list_libraries().unwrap()[0].has_cover);
+        let v: i64 = db.with_conn(|c| c.query_row("PRAGMA user_version", [], |r| r.get(0))).unwrap();
+        assert_eq!(v, SCHEMA_VERSION);
     }
 
     #[test]
@@ -887,7 +1238,7 @@ mod tests {
             .unwrap();
         assert_eq!(s.buffer_mb, MIN_BUFFER_MB);
 
-        // Informações do vídeo: texto, imagens e limpeza da linha vazia.
+        // Video information: text, images and cleanup of the empty row.
         use crate::artwork::ArtKind;
         db.save_media_text("h", 1, "  Meu Filme ", "Sinopse").unwrap();
         db.set_media_image("h", 1, ArtKind::Poster, Some(b"jpeg")).unwrap();

@@ -2,7 +2,7 @@ use leptos::{prelude::*, task::spawn_local};
 
 use crate::{api, state::use_store};
 
-/// Botão "+ Biblioteca" com a lista das bibliotecas (e a opção de criar uma nova).
+/// "+ Library" button with the list of libraries (and the option to create a new one).
 #[component]
 pub fn AddToLibrary(info_hash: String, file_index: usize, title: String) -> impl IntoView {
     let store = use_store();
@@ -50,7 +50,7 @@ pub fn AddToLibrary(info_hash: String, file_index: usize, title: String) -> impl
 
     view! {
         <div class="popover-wrap">
-            <button class="btn ghost small" aria-expanded=move || open.get().to_string() on:click=move |_| open.update(|o| *o = !*o)>
+            <button class="btn small" aria-expanded=move || open.get().to_string() on:click=move |_| open.update(|o| *o = !*o)>
                 {move || store.t().add_to_library}
             </button>
             <Show when=move || open.get()>

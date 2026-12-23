@@ -1,5 +1,5 @@
-//! Idioma das mensagens do backend (erros, nomes padrão). Inglês é o padrão;
-//! a interface informa a escolha da pessoa pelo comando `set_language`.
+//! Language of the backend messages (errors, default names). English is the default;
+//! the interface reports the user's choice through the `set_language` command.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -14,7 +14,7 @@ pub enum Lang {
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 
 impl Lang {
-    /// Aceita "en", "pt", "pt-BR", "es", "es-419"… (só o prefixo importa).
+    /// Accepts "en", "pt", "pt-BR", "es", "es-419"… (only the prefix matters).
     pub fn from_code(code: &str) -> Option<Lang> {
         match code.split(['-', '_']).next()?.to_ascii_lowercase().as_str() {
             "en" => Some(Lang::En),
@@ -25,7 +25,7 @@ impl Lang {
     }
 }
 
-/// Idioma atual das mensagens do backend.
+/// Current language of the backend messages.
 pub fn current() -> Lang {
     match CURRENT.load(Ordering::Relaxed) {
         1 => Lang::Pt,
@@ -43,8 +43,8 @@ pub fn set_current(lang: Lang) {
     CURRENT.store(v, Ordering::Relaxed);
 }
 
-/// Escolhe o texto no idioma atual: `tr!("pt", "en", "es")`, com argumentos
-/// de `format!` opcionais (as três versões usam os mesmos nomes). Devolve `String`.
+/// Picks the text in the current language: `tr!("pt", "en", "es")`, with optional
+/// `format!` arguments (all three versions use the same names). Returns `String`.
 #[macro_export]
 macro_rules! tr {
     ($pt:literal, $en:literal, $es:literal $(,)?) => {

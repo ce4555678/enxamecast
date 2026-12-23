@@ -16,13 +16,13 @@ pub fn App() -> impl IntoView {
     provide_context(store);
     store.lang.get_untracked().apply_to_document();
 
-    // Carga inicial e eventos do backend.
+    // Initial load and backend events.
     spawn_local(async move {
         let _ = api::set_language(store.lang.get_untracked().code()).await;
         if let Ok(info) = api::app_info().await {
             store.info.set(Some(info));
         }
-        // Falas da legenda do player embutido (só as do pedido atual).
+        // Subtitle cues for the built-in player (only those of the current request).
         api::listen::<enxame_shared::SubtitleCues>("subtitle-cues", move |c| {
             if c.session != store.sub_session.get_untracked() {
                 return;
@@ -37,6 +37,7 @@ pub fn App() -> impl IntoView {
         .await;
     });
     store.reload_libraries();
+    store.reload_categories();
     store.reload_recent();
 
     view! {

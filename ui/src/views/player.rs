@@ -1,12 +1,12 @@
-//! Player embutido: `<video>` do webview com o vídeo entregue direto (MP4 H.264)
-//! ou passado pelo FFmpeg (remux ou transcode). O visual segue o dos serviços de
-//! streaming: tela inteira, controles que somem sozinhos, barra de progresso com
-//! prévia do tempo, painel de áudio e legendas e uma tela de pausa com a descrição.
-//! Quando o vídeo acaba, toca o próximo do mesmo torrent.
+//! Built-in player: the webview's `<video>` with the video delivered directly (MP4 H.264)
+//! or passed through FFmpeg (remux or transcode). The look follows that of streaming
+//! services: full window, controls that hide themselves, a progress bar with a
+//! time preview, an audio and subtitles panel and a pause screen with the description.
+//! When the video ends, it plays the next one from the same torrent.
 //!
-//! No modo FFmpeg o vídeo chega como MP4 fragmentado, que não dá para pular
-//! com Range. A barra de tempo é nossa: ao pular, pede o vídeo de novo a
-//! partir do ponto escolhido (`?start=`) e soma esse início ao `currentTime`.
+//! In FFmpeg mode the video arrives as fragmented MP4, which cannot be seeked
+//! with Range. The time bar is our own: on a jump, it requests the video again from
+//! the chosen point (`?start=`) and adds that start to `currentTime`.
 
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ use crate::{
     state::{use_store, View},
 };
 
-/// Painel aberto sobre os controles.
+/// Panel open above the controls.
 #[derive(Clone, Copy, PartialEq)]
 enum Menu {
     None,
@@ -30,7 +30,7 @@ enum Menu {
 
 const SPEEDS: [f64; 5] = [0.5, 0.75, 1.0, 1.25, 1.5];
 const VOLUME_KEY: &str = "enxamecast.player.volume";
-/// Depois de quanto tempo sem mexer o mouse os controles somem.
+/// How long without mouse movement before the controls hide.
 const IDLE: Duration = Duration::from_millis(3000);
 
 #[component]
@@ -43,33 +43,33 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
     let pb: RwSignal<Option<Result<WebPlayback, String>>> = RwSignal::new(None);
     let meta: RwSignal<Option<MediaMeta>> = RwSignal::new(None);
     let backdrop: RwSignal<Option<String>> = RwSignal::new(None);
-    // Próximo vídeo do torrent: (índice, título). `None` no último.
+    // Next video in the torrent: (index, title). `None` on the last one.
     let next: RwSignal<Option<(usize, String)>> = RwSignal::new(None);
     let stats = RwSignal::new(StreamStats::default());
-    // Início do trecho que o FFmpeg está mandando (0 no modo direto).
+    // Start of the range FFmpeg is sending (0 in direct mode).
     let offset = RwSignal::new(0.0_f64);
-    // `currentTime` do elemento <video>.
+    // `currentTime` of the <video> element.
     let local = RwSignal::new(0.0_f64);
-    // Até onde o vídeo já está carregado (tempo absoluto).
+    // How far the video is already loaded (absolute time).
     let buffered = RwSignal::new(0.0_f64);
     let playing = RwSignal::new(false);
     let started = RwSignal::new(false);
     let buffering = RwSignal::new(true);
     let audio = RwSignal::new(0_usize);
-    // Posição (segundos) enquanto a pessoa arrasta a barra.
+    // Position (seconds) while the user drags the bar.
     let dragging: RwSignal<Option<f64>> = RwSignal::new(None);
-    // Fração da barra sob o mouse (para a prévia do tempo).
+    // Fraction of the bar under the mouse (for the time preview).
     let hover: RwSignal<Option<f64>> = RwSignal::new(None);
-    // Legenda escolhida (índice em `subtitle_tracks`).
+    // Chosen subtitle (index in `subtitle_tracks`).
     let sub_sel: RwSignal<Option<usize>> = RwSignal::new(None);
     let volume = RwSignal::new(saved_volume());
     let muted = RwSignal::new(false);
     let rate = RwSignal::new(1.0_f64);
     let menu = RwSignal::new(Menu::None);
-    // Mouse mexeu há pouco: controles visíveis.
+    // Mouse moved recently: controls visible.
     let active = RwSignal::new(true);
     let is_fs = RwSignal::new(false);
-    // Ícone grande que pisca no centro (contador para reiniciar a animação).
+    // Large icon that flashes in the center (counter to restart the animation).
     let flash: RwSignal<Option<(u32, Icon)>> = RwSignal::new(None);
     let idle: StoredValue<Option<TimeoutHandle>> = StoredValue::new(None);
     let hash = StoredValue::new(info_hash.clone());
@@ -115,7 +115,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
             .unwrap_or_default()
     };
 
-    // Direto só se o arquivo já serve e a faixa de áudio é a primeira.
+    // Direct only if the file is already suitable and the audio track is the first one.
     let uses_ffmpeg = move || {
         pb.with(|p| match p {
             Some(Ok(p)) => p.mode != WebPlayMode::Direct || audio.get() != 0,
@@ -132,7 +132,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
         if d > 0.0 { (t / d).clamp(0.0, 1.0) } else { 0.0 }
     };
 
-    // Põe o vídeo para tocar a partir de `t` segundos.
+    // Starts playing the video from `t` seconds.
     let load_at = move |t: f64| {
         let Some(el) = video.get_untracked() else { return };
         let Some(Ok(p)) = pb.get_untracked() else { return };
@@ -153,7 +153,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
         let _ = el.play();
     };
 
-    // Pede as falas da legenda escolhida. Embutidas vêm a partir de `t`; arquivos, inteiros.
+    // Requests the chosen subtitle's cues. Embedded ones come from `t` on; files come whole.
     let start_subs = move |t: f64| {
         let track = pb.with_untracked(|p| match (p, sub_sel.get_untracked()) {
             (Some(Ok(p)), Some(i)) => p.subtitle_tracks.get(i).cloned(),
@@ -176,7 +176,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
             }
         });
     };
-    // Depois de pular: legenda embutida precisa recomeçar do novo ponto.
+    // After a jump: an embedded subtitle must restart from the new point.
     let follow_subs = move |t: f64| {
         let embedded = pb.with_untracked(|p| match (p, sub_sel.get_untracked()) {
             (Some(Ok(p)), Some(i)) => p.subtitle_tracks.get(i).is_some_and(|t| t.is_embedded()),
@@ -187,7 +187,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
         }
     };
 
-    // Primeira carga: continua de onde parou.
+    // First load: resume where it stopped.
     Effect::new(move |done: Option<bool>| {
         if done == Some(true) {
             return true;
@@ -202,7 +202,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
             _ => false,
         }
     });
-    // Volume, mudo e velocidade seguem os sinais (a velocidade sobrevive à troca de `src`).
+    // Volume, mute and speed follow the signals (the speed survives the `src` change).
     Effect::new(move |_| {
         if let Some(el) = video.get() {
             el.set_volume(volume.get());
@@ -211,7 +211,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
             el.set_playback_rate(rate.get());
         }
     });
-    // Foco no player para os atalhos de teclado funcionarem de cara.
+    // Focus on the player so keyboard shortcuts work right away.
     Effect::new(move |_| {
         if let Some(el) = root.get() {
             let _ = el.focus();
@@ -235,7 +235,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
         seek(position() + delta);
         pulse(if delta < 0.0 { Icon::Back10 } else { Icon::Fwd10 });
     };
-    // Mostra os controles e agenda o sumiço.
+    // Shows the controls and schedules hiding them.
     let poke = move || {
         let _ = active.try_set(true);
         if let Some(Some(h)) = idle.try_get_value() {
@@ -270,7 +270,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
             let _ = s.set_item(VOLUME_KEY, &format!("{v:.2}"));
         }
     };
-    // Passa para o próximo vídeo do torrent. "Voltar" continua indo para a tela de origem.
+    // Moves on to the torrent's next video. "Back" still goes to the original screen.
     let play_next = move || {
         if let Some(Some((idx, title))) = next.try_get_untracked() {
             store.navigate(View::Player(hash.get_value(), idx, Some(title)));
@@ -278,13 +278,13 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
     };
     let on_ended = move || {
         let (Some(start), Some(Some(el))) = (offset.try_get_untracked(), video.try_get_untracked()) else { return };
-        // Se o FFmpeg cair no meio, o <video> também avisa que acabou: aí não é para avançar.
+        // If FFmpeg dies midway, <video> also reports that it ended: in that case do not advance.
         let (pos, dur) = (start + el.current_time(), duration());
         if dur <= 0.0 || pos >= dur - (dur * 0.05).max(10.0) {
             play_next();
         }
     };
-    // Falas que aparecem agora.
+    // Cues showing now.
     let sub_text = move || {
         let pos = offset.get() + local.get();
         store.sub_cues.with(|cues| {
@@ -295,7 +295,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
                 .join("\n")
         })
     };
-    // Até onde há vídeo carregado, a partir da posição atual.
+    // How far video is loaded, from the current position.
     let update_buffered = move || {
         let Some(Some(el)) = video.try_get_untracked() else { return };
         let (ranges, now) = (el.buffered(), el.current_time());
@@ -306,7 +306,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
         let _ = buffered.try_set(offset.get_untracked() + end);
     };
 
-    // A cada 5 s: guarda a posição (e mantém o torrent aberto); a cada 1 s: números do enxame.
+    // Every 5 s: save the position (and keep the torrent open); every 1 s: swarm numbers.
     let hash_progress = info_hash.clone();
     let save_handle = set_interval_with_handle(
         move || {
@@ -334,7 +334,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
         Duration::from_secs(1),
     )
     .ok();
-    // Entrar e sair da tela cheia redimensiona a janela.
+    // Entering and leaving fullscreen resizes the window.
     let fs_listener = window_event_listener(ev::resize, move |_| {
         let fs = web_sys::window()
             .and_then(|w| w.document())
@@ -355,14 +355,14 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
             let _ = api::stop_subtitles().await;
         });
         if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
-            // Indo para o próximo vídeo, a tela cheia continua.
+            // When moving to the next video, fullscreen continues.
             let still_playing = matches!(store.view.get_untracked(), View::Player(..));
             if doc.fullscreen_element().is_some() && !still_playing {
                 doc.exit_fullscreen();
             }
         }
-        // Fecha a conexão: o FFmpeg do outro lado morre junto. Os eventos que o
-        // <video> ainda dispara depois disso usam `try_*`: os sinais já foram descartados.
+        // Closes the connection: the FFmpeg on the other end dies with it. The events that
+        // <video> still fires after this use `try_*`: the signals have already been disposed.
         if let Some(Some(el)) = video.try_get_untracked() {
             let _ = el.pause();
             let _ = el.remove_attribute("src");
@@ -371,7 +371,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
     });
 
     let on_key = move |e: ev::KeyboardEvent| {
-        // Espaço/Enter num botão focado é do botão.
+        // Space/Enter on a focused button belongs to the button.
         let on_button = e
             .target()
             .and_then(|t| wasm_bindgen::JsCast::dyn_into::<web_sys::Element>(t).ok())
@@ -406,7 +406,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
         }
     };
 
-    // Barra de progresso: clique, arraste e prévia do tempo.
+    // Progress bar: click, drag and time preview.
     let frac_at = move |x: i32| {
         bar.get_untracked()
             .map(|b| {
@@ -436,7 +436,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
     };
 
     let ui_visible = move || active.get() || menu.get() != Menu::None || dragging.get().is_some() || !started.get();
-    // Tela de pausa: parado há algum tempo, sem mexer no mouse.
+    // Pause screen: paused for a while, with no mouse movement.
     let pause_screen = move || started.get() && !playing.get() && !buffering.get() && !ui_visible();
 
     let mode_label = move || {
@@ -492,7 +492,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
                     {move || { let t = sub_text(); (!t.is_empty()).then(|| view! { <span>{t}</span> }) }}
                 </div>
 
-                // Centro: carregando, erro ou o ícone que pisca.
+                // Center: loading, error or the flashing icon.
                 <div class="player-center">
                     {move || match pb.get() {
                         Some(Err(e)) => view! { <p class="player-error">{e}</p> }.into_any(),
@@ -511,7 +511,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
                     })}
                 </div>
 
-                // Tela de pausa com título e descrição.
+                // Pause screen with title and description.
                 <div class="player-pause-info" aria-hidden=move || (!pause_screen()).to_string()>
                     <p class="player-watching">{move || store.t().watching}</p>
                     <h2>{title_text}</h2>
@@ -711,7 +711,7 @@ pub fn PlayerView(info_hash: String, file_index: usize, title: Option<String>) -
     }
 }
 
-/// Mostra quanto o app está enviando para a rede e liga/desliga o compartilhamento.
+/// Shows how much the app is sending to the swarm and turns sharing on/off.
 #[component]
 fn ShareToggle(stats: RwSignal<StreamStats>) -> impl IntoView {
     let store = use_store();
@@ -772,7 +772,7 @@ enum Icon {
     Check,
 }
 
-/// Ícones de traço simples (24×24).
+/// Simple line icons (24×24).
 fn svg(icon: Icon) -> impl IntoView {
     let d = match icon {
         Icon::Play => "M7 4.5v15a.6.6 0 0 0 .9.5l12.2-7.5a.6.6 0 0 0 0-1L7.9 4a.6.6 0 0 0-.9.5z",
@@ -807,8 +807,8 @@ fn saved_volume() -> f64 {
         .map_or(1.0, |v| v.clamp(0.0, 1.0))
 }
 
-/// Entra na tela cheia ou sai dela. Vale para a página toda (o player já ocupa a janela
-/// inteira), para continuar quando um vídeo dá lugar ao próximo.
+/// Enters or leaves fullscreen. Applies to the whole page (the player already fills the
+/// window), so it continues when one video gives way to the next.
 fn fullscreen() {
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
     if doc.fullscreen_element().is_some() {
@@ -818,7 +818,7 @@ fn fullscreen() {
     }
 }
 
-/// Abre o player embutido.
+/// Opens the built-in player.
 pub fn open_player(info_hash: String, file_index: usize, title: Option<String>) {
     let store = use_store();
     store.player_back.set(store.view.get_untracked());

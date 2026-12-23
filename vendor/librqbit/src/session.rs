@@ -148,7 +148,7 @@ pub struct Session {
     // Feature flags
     #[cfg(feature = "disable-upload")]
     _disable_upload: bool,
-    // ENXAMECAST: liga e desliga o upload com a sessão rodando (ver set_upload_paused).
+    // ENXAMECAST: turns uploading on and off while the session is running (see set_upload_paused).
     upload_paused: Arc<std::sync::atomic::AtomicBool>,
     pub ipv4_only: bool,
     pub peer_limit: Option<usize>,
@@ -1070,9 +1070,9 @@ impl Session {
     }
 
     /// Stop the session and all managed tasks.
-    /// ENXAMECAST: pausa (`true`) ou retoma o envio de dados para outros peers em todos os
-    /// torrents, sem reabrir nada. Pausado, o cliente não anuncia as peças que tem e ignora
-    /// pedidos, mas continua conectando em peers para baixar.
+    /// ENXAMECAST: pauses (`true`) or resumes sending data to other peers in all
+    /// torrents, without reopening anything. While paused, the client does not announce the pieces
+    /// it has and ignores requests, but still connects to peers to download.
     pub fn set_upload_paused(&self, paused: bool) {
         self.upload_paused
             .store(paused, std::sync::atomic::Ordering::Relaxed);

@@ -1,160 +1,171 @@
 # Enxamecast
 
-Programa para Windows e Linux que abre um link magnet, mostra os vídeos do torrent e toca o vídeo escolhido na própria janela enquanto ele chega do enxame. Os pedaços do vídeo ficam só na memória, como o buffer de um player na internet, e nada é gravado no disco. Você também monta bibliotecas de vídeos em SQLite e pode exportar e importar essas bibliotecas para trocar com outras pessoas.
+A program for Windows and Linux that opens a magnet link, shows the videos in the torrent and plays the one you choose in its own window while it arrives from the swarm. The pieces of the video stay in memory only, like the buffer of an online player, and nothing is written to disk. You can also build video libraries in SQLite, and export and import them to trade with other people.
 
-> **Termos de uso.** O Enxamecast é uma ferramenta neutra: não inclui, não hospeda e não indica nenhum conteúdo. Abra só o que você tem o direito de assistir. O texto completo está em [TERMOS.md](TERMOS.md) e aparece na primeira vez que o programa abre. Não é um parecer jurídico.
+> **Terms of use.** Enxamecast is a neutral tool: it does not include, host or recommend any content. Only open what you have the right to watch. The full text is in [TERMS.md](TERMS.md) (also in [Portuguese](TERMOS.md), the reference text, and [Spanish](TERMINOS.md)) and appears the first time the program opens. It is not legal advice.
 
-## Como funciona
+## How it works
 
 ```
-link magnet ──► librqbit (BitTorrent) ──► buffer na RAM (limite configurável)
+magnet link ──► librqbit (BitTorrent) ──► RAM buffer (configurable limit)
                      ▲                          │
-                     │ pede só os pedaços       ▼
-                     └──────────────── servidor HTTP local (127.0.0.1 + token)
-                                                │  com suporte a Range
+                     │ requests only the        ▼
+                     │ pieces it needs
+                     └──────────────── local HTTP server (127.0.0.1 + token)
+                                                │  with Range support
                                                 ▼
-                                  player do app (<video>),
-                                  direto ou pelo FFmpeg
+                                  the app's player (<video>),
+                                  directly or through FFmpeg
 ```
 
-1. **Abrir o magnet.** O app busca só os metadados (a lista de arquivos) e guarda no SQLite, junto com o `.torrent` em cache. Da próxima vez abre na hora.
-2. **Tocar.** O torrent entra no librqbit sem nenhum arquivo selecionado. Quem decide o que baixar é a leitura do player (ou do FFmpeg, que lê pelo mesmo servidor): o servidor local pede ao librqbit o trecho necessário, e o librqbit prioriza os pedaços daquele ponto (32 MB à frente).
-3. **Buffer só na memória.** O armazenamento do torrent é um mapa de pedaços na RAM (`crates/enxame-core/src/engine/memory.rs`). Quando passa do limite (256 MB por padrão, ajustável de 64 MB a 4 GB nas Configurações), os pedaços que já ficaram para trás saem, começando pelos usados há mais tempo. O trecho em volta da posição de leitura nunca é descartado.
-4. **Voltar no vídeo.** Se o player volta para um trecho que já saiu da memória, a leitura falha e o motor reabre o torrent com um buffer novo e baixa aquele trecho de novo. Para quem assiste, é uma pausa de alguns segundos, igual a um player online buscando de novo.
-5. **Fechar.** Ao sair do player, o torrent fica aberto por 90 segundos (caso você toque de novo) e depois é fechado, liberando a memória. Ao fechar o app, tudo é liberado.
+1. **Opening the magnet.** The app fetches only the metadata (the file list) and stores it in SQLite, along with the cached `.torrent`. Next time it opens instantly.
+2. **Playing.** The torrent enters librqbit with no files selected. What gets downloaded is decided by what the player reads (or FFmpeg, which reads through the same server): the local server asks librqbit for the range it needs, and librqbit prioritizes the pieces at that point (32 MB ahead).
+3. **Memory-only buffer.** The torrent's storage is a map of pieces in RAM (`crates/enxame-core/src/engine/memory.rs`). When it goes over the limit (256 MB by default, adjustable from 64 MB to 4 GB in Settings), pieces already left behind are evicted, starting with the least recently used. The range around the read position is never discarded.
+4. **Seeking back.** If the player goes back to a range that has already left memory, the read fails and the engine reopens the torrent with a new buffer and downloads that range again. For the viewer, it is a pause of a few seconds, just like an online player buffering again.
+5. **Closing.** When you leave the player, the torrent stays open for 90 seconds (in case you play it again) and is then closed, freeing the memory. Closing the app frees everything.
 
-MP4 com H.264 e AAC toca direto. Nos outros casos o FFmpeg troca só o container (H.264 em MKV, por exemplo) ou recodifica para H.264 em até 1080p (HEVC, VP9, AV1...), o que gasta processador.
+MP4 with H.264 and AAC plays directly. In other cases FFmpeg either changes only the container (H.264 in MKV, for example) or re-encodes to H.264 at up to 1080p (HEVC, VP9, AV1...), which uses CPU.
 
-O app guarda a posição a cada 5 segundos, e na próxima vez o vídeo continua de onde parou.
+The app saves the position every 5 seconds, and next time the video resumes where it stopped.
 
-Em torrents com vários vídeos, quando um acaba o próximo começa sozinho, na ordem da lista ("Episódio 2" vem antes de "Episódio 10"). O botão **Próximo vídeo** ou a tecla `N` pula na hora.
+In torrents with several videos, when one ends the next starts by itself, in list order ("Episode 2" comes before "Episode 10"). The **Next video** button or the `N` key skips right away.
 
-### O que muda por não gravar no disco
+### What changes by not writing to disk
 
-- Voltar para um ponto que já saiu do buffer baixa aquele trecho de novo. Aumente o buffer se você costuma voltar muito.
-- O Enxamecast só envia a outras pessoas os pedaços que estão na memória naquele momento. Ele contribui menos com o enxame do que um cliente que guarda o arquivo inteiro.
-- O librqbit pede uma pasta de trabalho, mas ela fica vazia (o teste automático confere isso).
+- Going back to a point that has already left the buffer downloads that range again. Increase the buffer if you often seek back a lot.
+- Enxamecast only sends other people the pieces that are in memory at that moment. It contributes less to the swarm than a client that keeps the whole file.
+- librqbit asks for a working folder, but it stays empty (the automated test checks this).
 
-## Tecnologias
+## Technologies
 
-Tudo em Rust:
+Everything in Rust:
 
-| Parte | Biblioteca |
+| Part | Library |
 |---|---|
-| Janela do app | [Tauri 2](https://tauri.app) |
-| Interface | [Leptos 0.8](https://leptos.dev) compilado para WebAssembly com [Trunk](https://trunkrs.dev) |
-| BitTorrent e streaming | [librqbit 9.1](https://github.com/ikatson/rqbit) com armazenamento próprio em memória |
-| Servidor do vídeo | [axum](https://github.com/tokio-rs/axum) |
-| Banco | [rusqlite](https://github.com/rusqlite/rusqlite) (SQLite embutido) |
-| Player | `<video>` do webview, com [FFmpeg](https://ffmpeg.org) para remux, transcode e legendas |
+| App window | [Tauri 2](https://tauri.app) |
+| Interface | [Leptos 0.8](https://leptos.dev) compiled to WebAssembly with [Trunk](https://trunkrs.dev) |
+| BitTorrent and streaming | [librqbit 9.1](https://github.com/ikatson/rqbit) with custom in-memory storage |
+| Video server | [axum](https://github.com/tokio-rs/axum) |
+| Database | [rusqlite](https://github.com/rusqlite/rusqlite) (bundled SQLite) |
+| Player | the webview's `<video>`, with [FFmpeg](https://ffmpeg.org) for remuxing, transcoding and subtitles |
 
-## Estrutura
+## Structure
 
 ```
-crates/enxame-shared/   tipos usados pelo backend e pela interface, nome do app (APP_NAME)
-crates/enxame-core/     motor: magnet, banco, bibliotecas, torrent em memória, servidor, FFmpeg
-  src/engine/memory.rs    o buffer limitado na RAM
-  src/engine/server.rs    servidor HTTP local com Range
-  src/library_io.rs       exportar e importar bibliotecas
-  tests/streaming.rs      teste de ponta a ponta com um seeder local
-  examples/tocar.rs       testa um magnet pelo terminal, sem interface
-  examples/semear.rs      compartilha uma pasta como torrent, para testes
-src-tauri/              app Tauri (comandos chamados pela interface)
-ui/                     interface Leptos (views, componentes, styles.css)
-TERMOS.md               termos de uso (o app mostra este mesmo texto)
+crates/enxame-shared/   types used by the backend and the interface, app name (APP_NAME)
+crates/enxame-core/     engine: magnet, database, libraries, in-memory torrent, server, FFmpeg
+  src/engine/memory.rs    the limited RAM buffer
+  src/engine/server.rs    local HTTP server with Range
+  src/library_io.rs       library export and import
+  tests/streaming.rs      end-to-end test with a local seeder
+  examples/tocar.rs       tests a magnet from the terminal, without the interface
+  examples/semear.rs      shares a folder as a torrent, for testing
+src-tauri/              Tauri app (commands called by the interface)
+ui/                     Leptos interface (views, components, styles.css)
+TERMS.md                terms of use (the app shows this same text; TERMOS.md and
+                        TERMINOS.md are the Portuguese and Spanish versions)
 ```
 
-O nome do app está numa constante só, `APP_NAME` em `crates/enxame-shared/src/lib.rs`, além do `productName` em `src-tauri/tauri.conf.json`.
+The app name lives in a single constant, `APP_NAME` in `crates/enxame-shared/src/lib.rs`, plus the `productName` in `src-tauri/tauri.conf.json`.
 
-## Como rodar
+## Running it
 
-### 1. Pré-requisitos
+### 1. Prerequisites
 
-- Rust pelo [rustup](https://rustup.rs) e o alvo WebAssembly:
+- Rust through [rustup](https://rustup.rs) and the WebAssembly target:
   ```
   rustup target add wasm32-unknown-unknown
   ```
-- Trunk e a CLI do Tauri:
+- Trunk and the Tauri CLI:
   ```
   cargo install trunk --locked
   cargo install tauri-cli --version "^2" --locked
   ```
-- FFmpeg instalado, com `ffmpeg` e `ffprobe` ([ffmpeg.org](https://ffmpeg.org)). Sem ele nenhum vídeo toca. O app procura no PATH e nos lugares comuns (no Windows, também em `Arquivos de Programas\ffmpeg\bin`).
-- No Linux, o plugin `gstreamer1.0-libav`, que o WebKitGTK usa para decodificar H.264 e AAC.
-- Dependências do sistema para o Tauri, conforme o [guia oficial](https://tauri.app/start/prerequisites/):
-  - **Windows:** WebView2 (já vem no Windows 10 e 11) e as ferramentas de C++ do Visual Studio.
+- FFmpeg installed, with `ffmpeg` and `ffprobe` ([ffmpeg.org](https://ffmpeg.org)). Without it no video plays. The app uses the copy that came in the installer, if there is one, and otherwise looks in the PATH and in the usual places (on Windows, also in `Program Files\ffmpeg\bin`).
+- On Linux, the `gstreamer1.0-libav` plugin, which WebKitGTK uses to decode H.264 and AAC.
+- System dependencies for Tauri, following the [official guide](https://tauri.app/start/prerequisites/):
+  - **Windows:** WebView2 (already included in Windows 10 and 11) and the Visual Studio C++ tools.
   - **Linux (Debian/Ubuntu):**
     ```
     sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev build-essential pkg-config libssl-dev
     ```
 
-### 2. Desenvolvimento
+### 2. Development
 
-Na pasta do projeto:
+In the project folder:
 
 ```
 cargo tauri dev
 ```
 
-Isso sobe a interface com o Trunk (porta 1420) e abre a janela do app, recarregando quando você muda o código.
+This starts the interface with Trunk (port 1420) and opens the app window, reloading when you change the code.
 
-### 3. Instalador
+### 3. Installer
 
 ```
 cargo tauri build
 ```
 
-O instalador sai em `target/release/bundle/`: `.exe` (NSIS) e `.msi` no Windows, `.deb`, `.rpm` e `.AppImage` no Linux. Cada sistema gera só os seus instaladores, então o de Windows precisa ser gerado num Windows.
+The installer ends up in `target/release/bundle/`: `.exe` (NSIS) and `.msi` on Windows, `.deb`, `.rpm` and `.AppImage` on Linux. Each system builds only its own installers, so the Windows one has to be built on Windows.
 
-#### Instalar no Linux (Ubuntu, Pop!_OS, Mint, Debian)
-
-O `.deb` é compilado num Ubuntu 22.04, então serve para o Ubuntu 22.04 ou mais novo e derivados (Pop!_OS 22.04 e 24.04, Linux Mint 21 e 22, Debian 12 e 13). Precisa da glibc 2.34 ou mais nova.
+Built like this, the installers do not carry FFmpeg. To include it in the Windows installers and the `.AppImage`, as the GitHub workflow does, download it first and pass the matching configuration (`python` and `ffmpeg-windows.conf.json` on Windows):
 
 ```
-sudo apt install ./Enxamecast_0.1.1_amd64.deb
+python3 scripts/ffmpeg.py
+cargo tauri build --config src-tauri/ffmpeg-linux.conf.json
 ```
 
-O apt instala junto o WebKitGTK, o FFmpeg e o plugin `gstreamer1.0-libav`. Depois o Enxamecast aparece no menu de aplicativos. Para remover: `sudo apt remove enxamecast`.
+The script downloads a fixed version from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) and checks its SHA-256. The `.deb` and the `.rpm` never carry it: they use the distribution's FFmpeg.
 
-O `.AppImage` roda sem instalar (`chmod +x Enxamecast_0.1.1_amd64.AppImage` e abrir), mas o FFmpeg precisa estar instalado à parte.
+#### Installing on Linux (Ubuntu, Pop!_OS, Mint, Debian)
 
-#### Instalador de Windows
+The `.deb` is built on Ubuntu 22.04, so it works on Ubuntu 22.04 or newer and derivatives (Pop!_OS 22.04 and 24.04, Linux Mint 21 and 22, Debian 12 and 13). It needs glibc 2.34 or newer.
 
-Há dois jeitos:
+```
+sudo apt install ./Enxamecast_0.1.2_amd64.deb
+```
 
-- **Num computador com Windows 10 ou 11:** instale os pré-requisitos acima (Rust, alvo WebAssembly, Trunk, CLI do Tauri, FFmpeg e as ferramentas de C++ do Visual Studio) e rode `cargo tauri build` na pasta do projeto. Os instaladores saem em `target\release\bundle\nsis\` e `target\release\bundle\msi\`.
-- **Pelo GitHub, sem ter Windows:** suba o projeto para um repositório no GitHub, abra a aba **Actions**, escolha **Instaladores** e clique em **Run workflow**. O workflow (`.github/workflows/instaladores.yml`) compila no Windows e no Linux dos servidores do GitHub e deixa os instaladores para baixar no fim da execução, em **Artifacts**.
+apt also installs WebKitGTK, FFmpeg and the `gstreamer1.0-libav` plugin. Enxamecast then appears in the applications menu. To remove it: `sudo apt remove enxamecast`.
 
-Os instaladores não são assinados digitalmente, então o Windows mostra o aviso do SmartScreen na primeira vez ("O Windows protegeu o computador" → **Mais informações** → **Executar assim mesmo**). Assinar exige comprar um certificado de assinatura de código.
+The `.AppImage` runs without installing (`chmod +x Enxamecast_0.1.2_amd64.AppImage` and open it) and carries its own FFmpeg. It still uses the system's GStreamer plugin for H.264 and AAC (`gstreamer1.0-libav`, or `gstreamer1-plugin-libav` on Fedora).
 
-#### Lançar uma versão
+#### Windows installer
 
-1. Atualize a versão em `Cargo.toml` (`[workspace.package]`) e em `src-tauri/tauri.conf.json`; as duas precisam ser iguais.
-2. Faça o commit, crie a tag e envie:
+There are two ways:
+
+- **On a computer with Windows 10 or 11:** install the prerequisites above (Rust, the WebAssembly target, Trunk, the Tauri CLI and the Visual Studio C++ tools), plus Python, and in the project folder run `python scripts/ffmpeg.py` and `cargo tauri build --config src-tauri/ffmpeg-windows.conf.json`. The installers end up in `target\release\bundle\nsis\` and `target\release\bundle\msi\`.
+- **Through GitHub, without Windows:** push the project to a GitHub repository, open the **Actions** tab, choose **Instaladores** and click **Run workflow**. The workflow (`.github/workflows/instaladores.yml`) builds on GitHub's Windows and Linux servers and leaves the installers for download at the end of the run, under **Artifacts**.
+
+The installers are not digitally signed, so Windows shows the SmartScreen warning the first time ("Windows protected your PC" → **More info** → **Run anyway**). Signing requires buying a code signing certificate.
+
+#### Releasing a version
+
+1. Update the version in `Cargo.toml` (`[workspace.package]`) and in `src-tauri/tauri.conf.json`; the two must match. If the dependencies changed, run `python3 scripts/licencas.py`.
+2. Commit, create the tag and push:
    ```
-   git tag -a v0.1.1 -m "Enxamecast 0.1.1"
-   git push origin main v0.1.1
+   git tag -a v0.1.2 -m "Enxamecast 0.1.2"
+   git push origin main v0.1.2
    ```
-3. O workflow confere a versão, compila no Windows e no Linux e cria um rascunho em **Releases** com os instaladores. Teste os arquivos e clique em **Publish release**.
+3. The workflow checks the version, builds on Windows and Linux and creates a draft under **Releases** with the installers. Test the files and click **Publish release**.
 
-## Testes
+## Tests
 
 ```
 cargo test -p enxame-shared -p enxame-core
 ```
 
-São 48 testes, incluindo um de ponta a ponta (`tests/streaming.rs`) que não precisa de internet: ele sobe um seeder local, toca um "vídeo" de 12 MB com um buffer de só 3 MB e confere que:
+There are 55 tests, including an end-to-end one (`tests/streaming.rs`) that needs no internet: it starts a local seeder, plays a 12 MB "video" with a buffer of only 3 MB and checks that:
 
-- o conteúdo recebido pelo servidor local é idêntico ao original;
-- a memória ficou perto do limite;
-- voltar para o começo (já descartado) reabre o torrent e entrega os bytes certos;
-- pulos para o fim do arquivo funcionam (o FFmpeg faz isso para ler o índice de MP4 e MKV);
-- um endereço com token errado não entrega nada;
-- nada do vídeo foi gravado no disco.
+- the content received through the local server is identical to the original;
+- memory stayed close to the limit;
+- going back to the beginning (already discarded) reopens the torrent and delivers the right bytes;
+- jumps to the end of the file work (FFmpeg does this to read the MP4 and MKV index);
+- an address with the wrong token delivers nothing;
+- nothing from the video was written to disk.
 
-### Testar com um filme livre de verdade
+### Testing with a real free movie
 
-Os filmes abertos da Blender Foundation (licença Creative Commons) têm torrents oficiais publicados no [webtorrent.io](https://webtorrent.io/free-torrents):
+The Blender Foundation's open movies (Creative Commons license) have official torrents published on [webtorrent.io](https://webtorrent.io/free-torrents):
 
 ```
 # Sintel
@@ -164,50 +175,53 @@ cargo run -p enxame-core --example tocar -- "magnet:?xt=urn:btih:08ada5a7a6183aa
 cargo run -p enxame-core --example tocar -- "magnet:?xt=urn:btih:dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c&dn=Big+Buck+Bunny&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce&tr=wss%3A%2F%2Ftracker.webtorrent.dev"
 ```
 
-O exemplo mostra os arquivos, pede os primeiros 8 MB do vídeo ao servidor local do jeito que o player pede (HTTP com `Range`) e mostra o tempo até o primeiro byte, a velocidade e se o começo do arquivo é mesmo um vídeo. Depois do magnet dá para escolher o arquivo pelo número da lista e quantos MB ler: no Sintel, `-- "magnet:..." 5 40` lê 40 MB do `Sintel.mp4`. Esses enxames dependem de quem estiver compartilhando no momento.
+The example lists the files, requests the first 8 MB of the video from the local server the way the player does (HTTP with `Range`) and shows the time to first byte, the speed and whether the start of the file really is a video. After the magnet you can choose the file by its number in the list and how many MB to read: for Sintel, `-- "magnet:..." 5 40` reads 40 MB of `Sintel.mp4`. These swarms depend on who is sharing at the moment.
 
-Resultado em 21/12/2026, num container Linux na nuvem (Upstash Box), lendo pelo servidor local: o Sintel achou os metadados em menos de 1 s, entregou o primeiro byte do vídeo em 0,7 a 2,9 s, leu 40 MB a 10,3 MB/s com 6 peers e não gravou nada do vídeo no disco.
+Result on December 21, 2026, in a Linux container in the cloud (Upstash Box), reading through the local server: Sintel found the metadata in under 1 s, delivered the first byte of the video in 0.7 to 2.9 s, read 40 MB at 10.3 MB/s with 6 peers and wrote nothing from the video to disk.
 
-Os magnets acima levam também um tracker `http://`. Redes que bloqueiam UDP (algumas redes de empresa e containers na nuvem) derrubam a DHT e os trackers `udp://`, e um magnet só com eles fica sem peers. O `wss://` é dos players de navegador e o librqbit ignora.
+The magnets above also carry an `http://` tracker. Networks that block UDP (some corporate networks and cloud containers) take down the DHT and the `udp://` trackers, and a magnet with only those gets no peers. The `wss://` one is for browser players, and librqbit ignores it.
 
-### Testar sem depender de outras pessoas
+### Testing without depending on other people
 
-Compartilhe uma pasta sua como torrent e aponte o app para esse "seeder" local:
+Share a folder of yours as a torrent and point the app at that local "seeder":
 
 ```
-cargo run -p enxame-core --example semear -- /caminho/da/pasta 51413
-# copie o magnet que aparece e, em outro terminal:
+cargo run -p enxame-core --example semear -- /path/to/folder 51413
+# copy the magnet it prints and, in another terminal:
 ENXAMECAST_EXTRA_PEERS=127.0.0.1:51413 cargo tauri dev
 ```
 
-`ENXAMECAST_EXTRA_PEERS` existe só para testes.
+`ENXAMECAST_EXTRA_PEERS` exists only for testing.
 
-### Computador ou container sem IPv6
+### Computer or container without IPv6
 
-O librqbit 9.1 não abria o cliente de trackers onde o IPv6 está desligado. O projeto usa uma cópia ajustada desse pedaço do librqbit (`vendor/librqbit-tracker-comms`), que nesse caso usa só IPv4, então o app e os testes funcionam igual com ou sem IPv6.
+librqbit 9.1 could not open its tracker client where IPv6 is disabled. The project uses a patched copy of that part of librqbit (`vendor/librqbit-tracker-comms`), which falls back to IPv4 only in that case, so the app and the tests work the same with or without IPv6.
 
-## Bibliotecas
+## Libraries
 
-Cada biblioteca é uma lista de vídeos (torrent + arquivo), com título e notas. Pela tela da biblioteca:
+Each library is a list of videos (torrent + file), with a title and notes. From the library screen:
 
-- **Exportar:** gera um arquivo `.enxamecast` com aquela biblioteca, os torrents dela, os `.torrent` em cache e o título, a descrição e as imagens de cada vídeo. Por dentro é um banco SQLite comum.
-- **Exportar bibliotecas…** (barra lateral) grava todas as bibliotecas num arquivo só.
-- **Importar biblioteca…** (barra lateral) abre um arquivo `.enxamecast`. Se você já preencheu as informações de um vídeo, elas são mantidas e só os campos vazios são completados. Se já existir uma biblioteca com o mesmo nome, a importada ganha "(importada)" no nome.
+- **Export:** creates an `.enxamecast` file with that library, its torrents, the cached `.torrent` files and each video's title, description and images. Inside, it is an ordinary SQLite database.
+- **Export libraries…** (sidebar) saves all libraries to a single file.
+- **Import library…** (sidebar) opens an `.enxamecast` file. If you have already filled in a video's information, it is kept and only the empty fields are completed. If a library with the same name already exists, the imported one gets "(imported)" added to its name.
 
-Arquivos importados vêm de outras pessoas, então o app os trata com cuidado: ele é aberto só para leitura e cada linha é validada (info hash, magnet, tamanho dos textos, formato e tamanho das imagens, `.torrent` conferido contra o hash) antes de entrar no seu banco.
+Imported files come from other people, so the app handles them carefully: the file is opened read-only and each row is validated (info hash, magnet, text lengths, image format and size, `.torrent` checked against the hash) before entering your database.
 
-As capas e imagens de fundo ficam em JPEG. As primeiras versões usavam AVIF, que o WebKitGTK de algumas distribuições não mostra; essas imagens são convertidas pelo FFmpeg quando o app abre ou importa um arquivo.
+Covers and background images are stored as JPEG. The first versions used AVIF, which WebKitGTK on some distributions cannot display; those images are converted by FFmpeg when the app opens or imports a file.
 
-O banco do app fica na pasta de dados do sistema (`enxamecast.sqlite`); o caminho aparece no fim das Configurações.
+The app's database is in the system's data folder (`enxamecast.sqlite`); the path is shown at the bottom of Settings.
 
-## Limitações e próximos passos
+## Limitations and next steps
 
-- O FFmpeg não vem dentro dos instaladores do Windows nem do `.AppImage`: precisa ser instalado à parte.
-- Legendas de imagem (PGS e VobSub) não aparecem no player, só as de texto (SRT, ASS, WebVTT...).
-- O Windows compila pelo mesmo código, mas ainda não foi testado.
+- Image-based subtitles (PGS and VobSub) do not appear in the player, only text ones (SRT, ASS, WebVTT...).
+- The Windows version builds from the same code but has not been tested yet.
 
-## Licença
+## License
 
-O Enxamecast é software livre, sob a [licença MIT](LICENSE).
+Enxamecast is free software, under the [MIT license](LICENSE).
 
-As pastas `vendor/librqbit` e `vendor/librqbit-tracker-comms` são cópias ajustadas de partes do [rqbit](https://github.com/ikatson/rqbit) e continuam sob a licença Apache-2.0 (o texto está em cada pasta).
+The Windows installers and the `.AppImage` include FFmpeg, a separate program under the GPL version 3. Its license and the source code addresses go with it, in the `ffmpeg` folder.
+
+The `vendor/librqbit` and `vendor/librqbit-tracker-comms` folders are patched copies of parts of [rqbit](https://github.com/ikatson/rqbit) and remain under the Apache-2.0 license (the text is in each folder).
+
+The dependency licenses are in [LICENCAS-DE-TERCEIROS.txt](LICENCAS-DE-TERCEIROS.txt), which ships with the installers. The file is generated by `python3 scripts/licencas.py`: run it again whenever `Cargo.lock` changes (the installer workflow stops if it is out of date).

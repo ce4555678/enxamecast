@@ -448,7 +448,7 @@ impl TorrentStateLive {
         )>,
     ) -> crate::Result<()> {
         while let Some((tx, ci)) = rx.recv().await {
-            // ENXAMECAST: descarta o que ficou na fila quando o upload foi pausado.
+            // ENXAMECAST: discards what was left in the queue when uploading was paused.
             if self.shared.options.disable_upload() {
                 continue;
             }
@@ -616,9 +616,9 @@ impl TorrentStateLive {
         let state = self;
         loop {
             let addr = peer_queue_rx.recv().await.ok_or(Error::TorrentIsNotLive)?;
-            // ENXAMECAST: só a opção fixa `disable-upload` descarta peers. Com a pausa dinâmica
-            // um torrent sem arquivos selecionados conta como "terminado", e os peers achados
-            // antes de abrir o stream seriam perdidos para sempre.
+            // ENXAMECAST: only the fixed `disable-upload` option discards peers. With the dynamic pause
+            // a torrent with no files selected counts as "finished", and the peers found
+            // before opening the stream would be lost forever.
             #[cfg(feature = "disable-upload")]
             if state.shared.options._disable_upload && state.is_finished_and_no_active_streams() {
                 debug!(?addr, "ignoring peer as we are finished");
@@ -1494,8 +1494,8 @@ impl PeerHandler {
     }
 
     fn on_download_request(&self, request: Request) -> anyhow::Result<()> {
-        // ENXAMECAST: com o upload pausado, ignora o pedido em vez de derrubar a conexão:
-        // esse peer pode ser uma fonte para o nosso download.
+        // ENXAMECAST: with uploading paused, ignores the request instead of dropping the connection:
+        // that peer may be a source for our download.
         if self.state.torrent().options.disable_upload() {
             trace!("upload paused, ignoring request {:?}", request);
             return Ok(());

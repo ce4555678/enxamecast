@@ -1,4 +1,4 @@
-//! Ponte com o backend Tauri: `invoke` dos comandos e eventos.
+//! Bridge to the Tauri backend: command `invoke`s and events.
 
 use enxame_shared::*;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -14,7 +14,7 @@ extern "C" {
     async fn tauri_listen(event: &str, handler: &js_sys::Function) -> Result<JsValue, JsValue>;
 }
 
-/// Chama um comando do backend. Os nomes dos argumentos vão em camelCase.
+/// Calls a backend command. Argument names go in camelCase.
 pub async fn call<T: DeserializeOwned>(cmd: &str, args: serde_json::Value) -> Result<T, String> {
     let ser = serde_wasm_bindgen::Serializer::json_compatible();
     let args = args.serialize(&ser).map_err(|e| e.to_string())?;
@@ -26,7 +26,7 @@ pub async fn call<T: DeserializeOwned>(cmd: &str, args: serde_json::Value) -> Re
     }
 }
 
-/// Escuta um evento do backend pelo resto da vida da janela.
+/// Listens to a backend event for the rest of the window's life.
 pub async fn listen<T: DeserializeOwned + 'static>(event: &str, f: impl Fn(T) + 'static) {
     #[derive(Deserialize)]
     struct Event<T> {
@@ -49,7 +49,7 @@ pub struct AppInfo {
     pub db_path: String,
 }
 
-/// Avisa o backend do idioma, para as mensagens de erro virem traduzidas.
+/// Tells the backend the language, so error messages come translated.
 pub async fn set_language(code: &str) -> Result<(), String> {
     call("set_language", json!({ "lang": code })).await
 }
@@ -114,7 +114,7 @@ pub async fn start_subtitles(
 pub async fn stop_subtitles() -> Result<(), String> {
     call("stop_subtitles", json!({})).await
 }
-/// Manda um erro da interface para o log do app.
+/// Sends an interface error to the app's log.
 pub fn ui_log(message: String) {
     wasm_bindgen_futures::spawn_local(async move {
         let _: Result<(), String> = call("ui_log", json!({ "message": message })).await;
@@ -135,7 +135,7 @@ pub async fn save_media_text(
     )
     .await
 }
-/// `kind`: "poster" ou "backdrop". `None` se a pessoa cancelou.
+/// `kind`: "poster" or "backdrop". `None` if the user canceled.
 pub async fn pick_media_image(
     info_hash: &str,
     file_index: usize,
@@ -176,6 +176,49 @@ pub async fn update_library(id: i64, name: &str, description: &str) -> Result<Li
     )
     .await
 }
+/// Chooses the library cover. `None` if the user canceled.
+pub async fn pick_library_cover(id: i64) -> Result<Option<Library>, String> {
+    let t = crate::i18n::Lang::load().tr();
+    call(
+        "pick_library_cover",
+        json!({ "id": id, "dialogTitle": t.library_cover, "filterLabel": t.images_filter }),
+    )
+    .await
+}
+pub async fn remove_library_cover(id: i64) -> Result<Library, String> {
+    call("remove_library_cover", json!({ "id": id })).await
+}
+pub async fn library_cover(id: i64) -> Result<Option<String>, String> {
+    call("library_cover", json!({ "id": id })).await
+}
+pub async fn list_categories() -> Result<Vec<Category>, String> {
+    call("list_categories", json!({})).await
+}
+pub async fn create_category(name: &str, color: &str) -> Result<Category, String> {
+    call("create_category", json!({ "name": name, "color": color })).await
+}
+pub async fn update_category(id: i64, name: &str, color: &str) -> Result<Category, String> {
+    call(
+        "update_category",
+        json!({ "id": id, "name": name, "color": color }),
+    )
+    .await
+}
+pub async fn delete_category(id: i64) -> Result<(), String> {
+    call("delete_category", json!({ "id": id })).await
+}
+/// Replaces a video's categories; returns the resulting ones.
+pub async fn set_media_categories(
+    info_hash: &str,
+    file_index: usize,
+    category_ids: &[i64],
+) -> Result<Vec<i64>, String> {
+    call(
+        "set_media_categories",
+        json!({ "infoHash": info_hash, "fileIndex": file_index, "categoryIds": category_ids }),
+    )
+    .await
+}
 pub async fn delete_library(id: i64) -> Result<(), String> {
     call("delete_library", json!({ "id": id })).await
 }
@@ -200,7 +243,7 @@ pub async fn update_library_item(item_id: i64, title: &str, notes: &str) -> Resu
 pub async fn remove_library_item(item_id: i64) -> Result<(), String> {
     call("remove_library_item", json!({ "itemId": item_id })).await
 }
-/// `None` exporta todas as bibliotecas num arquivo só.
+/// `None` exports all libraries in a single file.
 pub async fn export_library(id: Option<i64>) -> Result<Option<String>, String> {
     let t = crate::i18n::Lang::load().tr();
     call(
@@ -232,7 +275,7 @@ pub async fn get_settings() -> Result<Settings, String> {
 pub async fn save_settings(settings: &Settings) -> Result<Settings, String> {
     call("save_settings", json!({ "settings": settings })).await
 }
-/// Liga ou desliga o compartilhamento com a rede enquanto assiste.
+/// Turns sharing with the swarm while watching on or off.
 pub async fn set_sharing(enabled: bool) -> Result<Settings, String> {
     call("set_sharing", json!({ "enabled": enabled })).await
 }

@@ -1,10 +1,10 @@
-//! Termos de uso: aparecem na primeira vez que o app abre e ficam nas Configurações.
+//! Terms of use: shown the first time the app opens and kept in Settings.
 
 use leptos::{prelude::*, task::spawn_local};
 
 use crate::{api, components::lang_select::LangSelect, i18n::Lang, state::use_store};
 
-/// Mostra o texto dos termos (um Markdown simples: títulos, listas e parágrafos).
+/// Shows the text of the terms (simple Markdown: headings, lists and paragraphs).
 pub fn terms_text(lang: Lang) -> impl IntoView {
     let mut blocks: Vec<AnyView> = Vec::new();
     let mut list: Vec<String> = Vec::new();
@@ -22,7 +22,7 @@ pub fn terms_text(lang: Lang) -> impl IntoView {
         }
         flush(&mut list, &mut blocks);
         if line.is_empty() || line.starts_with("# ") {
-            continue; // o título principal já aparece no cabeçalho
+            continue; // the main title already appears in the header
         } else if let Some(h) = line.strip_prefix("## ") {
             blocks.push(view! { <h3>{h.to_string()}</h3> }.into_any());
         } else {
@@ -33,7 +33,7 @@ pub fn terms_text(lang: Lang) -> impl IntoView {
     view! { <div class="terms-text">{blocks}</div> }
 }
 
-/// Janela que pede o aceite dos termos antes de usar o app.
+/// Window that asks for acceptance of the terms before using the app.
 #[component]
 pub fn TermsGate() -> impl IntoView {
     let store = use_store();

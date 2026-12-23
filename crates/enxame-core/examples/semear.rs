@@ -1,9 +1,9 @@
-//! Compartilha uma pasta como torrent e mostra o link magnet, para testar o
-//! Enxamecast sem depender de outros peers.
+//! Shares a folder as a torrent and prints the magnet link, to test
+//! Enxamecast without depending on other peers.
 //!
-//!   cargo run -p enxame-core --example semear -- /caminho/da/pasta
+//!   cargo run -p enxame-core --example semear -- /path/to/folder
 //!
-//! Depois abra o Enxamecast com `ENXAMECAST_EXTRA_PEERS=127.0.0.1:<porta>`.
+//! Then open Enxamecast with `ENXAMECAST_EXTRA_PEERS=127.0.0.1:<port>`.
 
 use std::path::PathBuf;
 

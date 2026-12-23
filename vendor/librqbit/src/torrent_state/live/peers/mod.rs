@@ -152,7 +152,7 @@ impl PeerStates {
         });
     }
 
-    #[allow(dead_code)] // ENXAMECAST: só usado com a opção `disable-upload`.
+    #[allow(dead_code)] // ENXAMECAST: only used with the `disable-upload` option.
     pub fn mark_peer_not_needed(&self, handle: PeerHandle) -> Option<PeerState> {
         let prev = self.with_peer_mut(handle, "mark_peer_not_needed", |peer| {
             peer.set_not_needed(self)

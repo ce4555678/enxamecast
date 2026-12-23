@@ -1,4 +1,4 @@
-//! Seletor de idioma. A troca vale na hora e fica salva.
+//! Language selector. The change takes effect immediately and is saved.
 
 use leptos::prelude::*;
 

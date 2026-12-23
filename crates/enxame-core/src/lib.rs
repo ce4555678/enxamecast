@@ -1,12 +1,12 @@
-//! Motor do Enxamecast.
+//! Enxamecast's engine.
 //!
-//! - [`magnet`]: lê e valida links magnet.
-//! - [`db`]: banco SQLite do app.
-//! - [`library_io`]: exportar e importar bibliotecas.
-//! - [`engine`]: torrent com buffer só em memória e servidor HTTP local do vídeo.
-//! - [`subtitles`]: baixa os arquivos de legenda de um vídeo.
-//! - [`artwork`]: pôster e imagem de fundo escolhidos pela pessoa, em AVIF.
-//! - [`transcode`]: FFmpeg para tocar no `<video>` do app.
+//! - [`magnet`]: parses and validates magnet links.
+//! - [`db`]: the app's SQLite database.
+//! - [`library_io`]: library export and import.
+//! - [`engine`]: torrent with a memory-only buffer and the video's local HTTP server.
+//! - [`subtitles`]: downloads a video's subtitle files.
+//! - [`artwork`]: poster and background image chosen by the user, in JPEG.
+//! - [`transcode`]: FFmpeg for playing in the app's `<video>`.
 
 pub mod artwork;
 pub mod db;

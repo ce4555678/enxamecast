@@ -1,0 +1,101 @@
+import type { Dict } from './en'
+
+export const es: Dict = {
+  metaTitle: 'Enxamecast: mira mientras llega el torrent',
+  metaDescription:
+    'Programa gratuito para Windows y Linux que abre un enlace magnet y reproduce el video en su propia ventana, con solo un fragmento en memoria.',
+  skip: 'Ir al contenido',
+  language: 'Idioma',
+  navHow: 'Cómo funciona',
+  navLibraries: 'Bibliotecas',
+  navDownload: 'Descargar',
+  source: 'Código fuente',
+
+  heroTitle: 'Mira mientras llega el torrent',
+  heroLead:
+    'Enxamecast abre un enlace magnet, muestra los videos del torrent y reproduce el que elijas en su propia ventana. Solo un fragmento queda en memoria, y el video nunca se escribe en el disco.',
+  downloadFor: (system) => `Descargar para ${system}`,
+  seeDownloads: 'Ver descargas',
+  otherDownloads: 'Otros sistemas y formatos',
+  heroFacts: 'Gratuito y de código abierto, para computadoras de 64 bits.',
+
+  combTitle: 'Lo que queda en memoria durante una película',
+  combHint: 'Cada celda es cerca de 1 minuto de una película de 1,5 GB. Arrastra para saltar.',
+  play: 'Reproducir',
+  pause: 'Pausar',
+  position: 'Posición en la película',
+  minute: (n) => `Minuto ${n}`,
+  minuteOf: (n, total) => `Minuto ${n} de ${total}`,
+  buffer: 'Búfer',
+  inMemory: 'En memoria',
+  onDisk: 'Video en disco',
+  legendMemory: 'En memoria',
+  legendGone: 'Ya descartado',
+  legendAhead: 'Aún sin descargar',
+  refetch: 'Esa parte ya había salido de la memoria, así que la app la descarga otra vez. Con un búfer mayor pasa menos.',
+
+  howTitle: 'Del enlace a la película',
+  steps: [
+    { title: 'Pega el magnet', text: 'La app busca primero solo la lista de archivos. La próxima vez, el mismo torrent se abre al instante.' },
+    { title: 'Elige el video', text: 'En una serie, el siguiente episodio empieza solo cuando termina uno.' },
+    { title: 'Mira', text: 'La parte que estás viendo se descarga primero. Si paras a la mitad, la app recuerda dónde ibas.' },
+  ],
+  homeAlt: 'Pantalla de inicio de Enxamecast, con el campo para el enlace magnet y la lista de torrents abiertos recientemente',
+
+  libTitle: 'Tu estante, en un archivo que puedes compartir',
+  libText:
+    'Agrupa videos en bibliotecas, con tus propios títulos, notas y pósteres. Exporta una a un archivo .enxamecast y quien lo reciba abre el mismo estante en su app.',
+  libNote: 'La app viene vacía. El ejemplo muestra películas abiertas de la Blender Foundation.',
+  libAlt: 'Una biblioteca en Enxamecast con pósteres de películas abiertas, como Sintel y Big Buck Bunny',
+
+  knowTitle: 'Conviene saber antes',
+  know: [
+    { q: '¿Tengo que instalar algo más?', a: 'Casi nunca. FFmpeg, que la app usa para leer los videos, ya viene en los instaladores de Windows y en el AppImage, y el .deb instala el de la distribución. Solo con el .rpm puede hacer falta instalarlo aparte, y los pasos están más abajo.' },
+    { q: '¿Qué videos se reproducen?', a: 'MP4 con H.264 y AAC se reproduce directo. FFmpeg convierte el resto al momento, hasta 1080p, lo que usa más procesador. Los subtítulos de texto funcionan; los de imagen (PGS y VobSub) no aparecen.' },
+    { q: '¿Envío datos a otras personas?', a: 'Sí, como en cualquier app de torrents: mientras se reproduce el video, las partes en memoria también van a quienes miran el mismo. Puedes limitarlo o apagarlo en Configuración.' },
+    { q: '¿Trae películas?', a: 'No. Enxamecast no tiene catálogo ni buscador y no recomienda contenido. Abre solo lo que tienes derecho a ver.' },
+  ],
+
+  dlTitle: 'Descarga Enxamecast',
+  dlVersion: (v) => `Versión ${v}`,
+  dlChoose: '¿Qué usas?',
+  dlDetected: 'Ya marcamos el sistema que pareces usar.',
+  dlUnsupported: 'No hay versión para este dispositivo. Enxamecast funciona en computadoras con Windows o Linux.',
+  recommendedFor: (system) => `Recomendado para ${system}`,
+  download: 'Descargar',
+  thenDo: 'Después de descargar',
+  altTitle: 'Otra opción',
+  copy: 'Copiar',
+  copied: 'Copiado',
+  allFiles: 'Todos los archivos',
+  releaseNotes: 'Ver esta versión en GitHub',
+  systems: {
+    windows: { name: 'Windows', detail: '10 u 11' },
+    debian: { name: 'Ubuntu, Mint, Debian', detail: 'y Pop!_OS' },
+    fedora: { name: 'Fedora, openSUSE', detail: 'y otros que usan .rpm' },
+    linux: { name: 'Otro Linux', detail: 'o sin instalar' },
+  },
+  shortNames: { windows: 'Windows', debian: 'Linux', fedora: 'Linux', linux: 'Linux' },
+  files: {
+    exe: { name: 'Instalador (.exe)', why: 'La forma más simple de instalar en tu computadora.' },
+    msi: { name: 'Paquete MSI (.msi)', why: 'Para equipos de TI que instalan en varias computadoras.' },
+    deb: { name: 'Paquete .deb', why: 'Instala todo lo que la app necesita, incluido FFmpeg. Funciona en Ubuntu 22.04, Mint 21, Debian 12 o más nuevos.' },
+    rpm: { name: 'Paquete .rpm', why: 'Agrega Enxamecast al menú de aplicaciones con el gestor de paquetes del sistema.' },
+    appimage: { name: 'AppImage', why: 'Funciona sin instalar, en cualquier distribución con glibc 2.34 o más nueva. El archivo es mayor porque incluye sus bibliotecas.' },
+  },
+  guide: {
+    smartscreen: 'Abre el instalador. Si Windows dice que protegió tu PC, elige “Más información” y “Ejecutar de todas formas”: el aviso aparece porque el instalador no tiene firma digital.',
+    menuWindows: 'Abre Enxamecast desde el menú Inicio.',
+    windowsUntested: 'La versión para Windows es nueva y todavía no se ha probado. Si algo falla, cuéntalo en GitHub.',
+    aptInstall: 'En la carpeta del archivo, abre una terminal y ejecuta:',
+    menu: 'Abre Enxamecast desde el menú de aplicaciones.',
+    rpmInstall: 'En la carpeta del archivo, abre una terminal y ejecuta (en openSUSE, usa zypper en lugar de dnf):',
+    ffmpegCheck: 'Comprueba que FFmpeg esté instalado. Si no se encuentra el comando, instálalo desde tu distribución.',
+    appimageRun: 'En la carpeta del archivo, abre una terminal, hazlo ejecutable y ábrelo:',
+  },
+  reportIssue: 'Informar un problema',
+
+  footNeutral: 'Enxamecast es una herramienta neutral: no incluye, no aloja ni recomienda ningún contenido.',
+  terms: 'Términos de uso',
+  license: 'Licencia MIT',
+}

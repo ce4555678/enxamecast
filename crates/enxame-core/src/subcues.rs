@@ -1,20 +1,20 @@
-//! Legendas para o player embutido: o FFmpeg converte qualquer legenda de texto
-//! (SRT, ASS, WebVTT, mov_text, embutida no MKV ou em arquivo separado) para
-//! SRT na saída padrão, e aqui o SRT vira uma lista de falas com tempo.
+//! Subtitles for the built-in player: FFmpeg converts any text subtitle
+//! (SRT, ASS, WebVTT, mov_text, embedded in the MKV or in a separate file) to
+//! SRT on standard output, and here the SRT becomes a list of timed cues.
 //!
-//! A interface desenha a fala por cima do vídeo, então o mesmo caminho serve
-//! para o modo direto e para o FFmpeg.
+//! The interface draws the cue over the video, so the same path works
+//! for both direct mode and FFmpeg.
 //!
-//! Legenda embutida: o FFmpeg lê o vídeo pelo servidor local a partir do ponto
-//! em que o player está (`-ss`), com `-copyts` para os tempos ficarem
-//! absolutos, e no máximo 2x mais rápido que o vídeo (`-readrate`), para não
-//! puxar o torrent inteiro na frente do player.
+//! Embedded subtitle: FFmpeg reads the video through the local server from the
+//! point where the player is (`-ss`), with `-copyts` so the times stay
+//! absolute, and at most 2x faster than the video (`-readrate`), so it does not
+//! pull the whole torrent ahead of the player.
 
 use std::path::Path;
 
 use enxame_shared::SubtitleCue;
 
-/// Lê SRT aos poucos (linha por linha, conforme o FFmpeg escreve).
+/// Reads SRT incrementally (line by line, as FFmpeg writes it).
 #[derive(Default)]
 pub struct SrtParser {
     times: Option<(f64, f64)>,
@@ -22,14 +22,14 @@ pub struct SrtParser {
 }
 
 impl SrtParser {
-    /// Entrega uma linha. Devolve uma fala quando ela termina (linha em branco).
+    /// Feeds one line. Returns a cue when it ends (blank line).
     pub fn push_line(&mut self, line: &str) -> Option<SubtitleCue> {
         let line = line.trim_end_matches(['\r', '\n']).trim_start_matches('\u{feff}');
         if line.trim().is_empty() {
             return self.finish();
         }
         if let Some(t) = parse_timing(line) {
-            // Uma linha de tempo nova antes da linha em branco: fecha a anterior.
+            // A new time line before the blank line: closes the previous cue.
             let prev = self.finish();
             self.times = Some(t);
             return prev;
@@ -37,11 +37,11 @@ impl SrtParser {
         if self.times.is_some() {
             self.text.push(line.to_string());
         }
-        // Sem tempo ainda: é o número da fala, ignora.
+        // No time yet: this is the cue number, ignore it.
         None
     }
 
-    /// Fecha a fala em andamento (chamar também no fim do arquivo).
+    /// Closes the cue in progress (also call at the end of the file).
     pub fn finish(&mut self) -> Option<SubtitleCue> {
         let (start, end) = self.times.take()?;
         let text = clean_text(&std::mem::take(&mut self.text).join("\n"));
@@ -49,7 +49,7 @@ impl SrtParser {
     }
 }
 
-/// `00:01:02,345 --> 00:01:04,000` (aceita `.` no lugar da vírgula).
+/// `00:01:02,345 --> 00:01:04,000` (accepts `.` instead of the comma).
 fn parse_timing(line: &str) -> Option<(f64, f64)> {
     let (a, b) = line.split_once("-->")?;
     let b = b.split_whitespace().next()?;
@@ -67,7 +67,7 @@ fn parse_ts(s: &str) -> Option<f64> {
     Some(h * 3600.0 + m * 60.0 + sec)
 }
 
-/// Tira marcações (`<i>`, `<font ...>`, `{\an8}`) e espaços sobrando.
+/// Strips markup (`<i>`, `<font ...>`, `{\an8}`) and extra spaces.
 pub fn clean_text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut skip: Option<char> = None;
@@ -87,7 +87,7 @@ pub fn clean_text(s: &str) -> String {
         .join("\n")
 }
 
-/// Abre o FFmpeg com o SRT na stdout (e os erros na stderr). Morre quando `Child` é solto.
+/// Starts FFmpeg with the SRT on stdout (and errors on stderr). Dies when `Child` is dropped.
 pub fn spawn(ffmpeg: &Path, args: &[String]) -> anyhow::Result<tokio::process::Child> {
     use anyhow::Context;
     crate::transcode::command(ffmpeg)
@@ -104,7 +104,7 @@ fn base_args() -> Vec<String> {
         .to_vec()
 }
 
-/// FFmpeg para uma legenda embutida (faixa `stream` entre as legendas) a partir de `start`.
+/// FFmpeg for an embedded subtitle (track `stream` among the subtitles) from `start`.
 pub fn embedded_args(input_url: &str, stream: usize, start: f64) -> Vec<String> {
     let mut a = base_args();
     a.extend(["-readrate", "2", "-readrate_initial_burst", "30", "-copyts"].map(String::from));
@@ -121,7 +121,7 @@ pub fn embedded_args(input_url: &str, stream: usize, start: f64) -> Vec<String> 
     a
 }
 
-/// FFmpeg para um arquivo de legenda já baixado.
+/// FFmpeg for an already downloaded subtitle file.
 pub fn file_args(path: &Path, charenc: Option<&str>) -> Vec<String> {
     let mut a = base_args();
     if let Some(enc) = charenc {
@@ -132,16 +132,16 @@ pub fn file_args(path: &Path, charenc: Option<&str>) -> Vec<String> {
     a
 }
 
-/// Legendas brasileiras antigas costumam vir em Windows-1252, não em UTF-8.
+/// Old Brazilian subtitles usually come in Windows-1252, not UTF-8.
 pub fn guess_charenc(data: &[u8]) -> Option<&'static str> {
     let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
     if data.starts_with(b"\xff\xfe") || data.starts_with(b"\xfe\xff") {
-        return None; // UTF-16 com BOM: o FFmpeg reconhece sozinho
+        return None; // UTF-16 with BOM: FFmpeg recognizes it by itself
     }
     std::str::from_utf8(data).is_err().then_some("CP1252")
 }
 
-/// Código de idioma do MKV (ISO 639-2, "por") no formato das legendas avulsas ("pt").
+/// MKV language code (ISO 639-2, "por") in the format of the separate subtitles ("pt").
 pub fn lang_from_iso639_2(code: &str, title: Option<&str>) -> Option<String> {
     let base = match code.to_ascii_lowercase().as_str() {
         "por" | "pt" => "pt",

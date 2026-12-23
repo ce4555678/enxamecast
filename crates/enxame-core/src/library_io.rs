@@ -1,24 +1,34 @@
-//! Exportar e importar bibliotecas (arquivos `.enxamecast`).
+//! Library export and import (`.enxamecast` files).
 //!
-//! Por dentro, o arquivo é um banco SQLite pequeno com o mesmo esquema do app,
-//! contendo só a biblioteca, os vídeos dela, os torrents de que eles precisam
-//! (incluindo o .torrent em cache, para abrir sem esperar os metadados) e o
-//! título, a descrição e as imagens que a pessoa preencheu.
+//! Inside, the file is a small SQLite database with the same schema as the app,
+//! containing only the library, its videos, the torrents they need (including
+//! the cached .torrent, to open without waiting for the metadata), the title,
+//! description and images the user filled in, each library's cover and the
+//! videos' categories.
 //!
-//! Arquivos importados vêm de outras pessoas, então são tratados como dados
-//! não confiáveis: são abertos só para leitura e cada linha é validada antes
-//! de entrar no banco do app.
+//! Covers and categories only add one column and two tables, which old
+//! versions of the app ignore when importing: that is why `format_version` is
+//! still 1 and the list of what the file contains goes in the `features` key.
+//!
+//! Imported files come from other people, so they are treated as untrusted
+//! data: they are opened read-only and each row is validated before
+//! entering the app's database.
 
 use enxame_shared::tr;
 use std::{collections::HashSet, path::Path};
 
 use anyhow::{bail, Context};
-use enxame_shared::{is_video_name, ImportReport, APP_NAME, LIBRARY_FORMAT_VERSION};
+use enxame_shared::{
+    is_video_name, ImportReport, APP_NAME, LIBRARY_FORMAT_FEATURES, LIBRARY_FORMAT_VERSION,
+};
 use rusqlite::{limits::Limit, params, Connection, OpenFlags, OptionalExtension};
 
 use crate::{
     artwork::{is_acceptable_image, ArtKind},
-    db::{Db, MEDIA_META_SCHEMA, SCHEMA},
+    db::{
+        category_id_by_name, category_key, clean_category_name, clean_color, column_exists, Db,
+        CATEGORIES_SCHEMA, MAX_CATEGORIES, MEDIA_META_SCHEMA, SCHEMA,
+    },
     magnet::{is_valid_info_hash, parse_input},
 };
 
@@ -26,34 +36,36 @@ const META_TABLE: &str = "enxamecast_export";
 const MAX_IMPORT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_TORRENT_FILE_BYTES: usize = 16 * 1024 * 1024;
 
-/// Preenche `out` (um banco vazio) com a biblioteca pedida, ou com todas (`None`).
+/// Fills `out` (an empty database) with the requested library, or with all of them (`None`).
 fn write_export(db: &Db, library_id: Option<i64>, out: &Connection) -> anyhow::Result<()> {
     out.execute_batch(SCHEMA)?;
     out.execute_batch(MEDIA_META_SCHEMA)?;
+    out.execute_batch(CATEGORIES_SCHEMA)?;
     out.execute_batch(&format!(
         "CREATE TABLE {META_TABLE} (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
     ))?;
     out.execute(
-        &format!("INSERT INTO {META_TABLE} (key, value) VALUES ('app', ?1), ('format_version', ?2), ('exported_at', datetime('now'))"),
-        params![APP_NAME, LIBRARY_FORMAT_VERSION.to_string()],
+        &format!("INSERT INTO {META_TABLE} (key, value) VALUES ('app', ?1), ('format_version', ?2), ('features', ?3), ('exported_at', datetime('now'))"),
+        params![APP_NAME, LIBRARY_FORMAT_VERSION.to_string(), LIBRARY_FORMAT_FEATURES],
     )?;
 
     db.with_conn(|src| -> anyhow::Result<()> {
         let mut st = src.prepare(
-            "SELECT id, name, description, created_at, updated_at FROM libraries
+            "SELECT id, name, description, created_at, updated_at, cover FROM libraries
              WHERE ?1 IS NULL OR id = ?1 ORDER BY id",
         )?;
         let mut rows = st.query([library_id])?;
         let mut count = 0;
         while let Some(r) = rows.next()? {
             out.execute(
-                "INSERT INTO libraries (id, name, description, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO libraries (id, name, description, created_at, updated_at, cover) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     r.get::<_, i64>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
                     r.get::<_, String>(3)?,
-                    r.get::<_, String>(4)?
+                    r.get::<_, String>(4)?,
+                    r.get::<_, Option<Vec<u8>>>(5)?
                 ],
             )?;
             count += 1;
@@ -120,8 +132,8 @@ fn write_export(db: &Db, library_id: Option<i64>, out: &Connection) -> anyhow::R
             )?;
         }
 
-        // Só dos vídeos que estão na biblioteca, não do torrent inteiro. O mesmo vídeo pode
-        // estar em mais de uma, por isso `EXISTS` e não `JOIN`.
+        // Only for the videos in the library, not the whole torrent. The same video may
+        // be in more than one, hence `EXISTS` and not `JOIN`.
         let mut st = src.prepare(
             "SELECT m.info_hash, m.file_index, m.title, m.overview, m.poster, m.backdrop, m.updated_at
              FROM media_meta m WHERE EXISTS (
@@ -145,14 +157,47 @@ fn write_export(db: &Db, library_id: Option<i64>, out: &Connection) -> anyhow::R
                 ],
             )?;
         }
+
+        // Categories of the exported videos, and only the categories they use.
+        let in_export = "EXISTS (
+               SELECT 1 FROM library_items i
+               WHERE i.info_hash = m.info_hash AND i.file_index = m.file_index
+                 AND (?1 IS NULL OR i.library_id = ?1))";
+        let mut st = src.prepare(&format!(
+            "SELECT k.id, k.name, k.name_key, k.color, k.created_at FROM categories k
+             WHERE EXISTS (SELECT 1 FROM media_categories m WHERE m.category_id = k.id AND {in_export})"
+        ))?;
+        let mut rows = st.query([library_id])?;
+        while let Some(r) = rows.next()? {
+            out.execute(
+                "INSERT INTO categories (id, name, name_key, color, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?
+                ],
+            )?;
+        }
+        let mut st = src.prepare(&format!(
+            "SELECT m.info_hash, m.file_index, m.category_id FROM media_categories m WHERE {in_export}"
+        ))?;
+        let mut rows = st.query([library_id])?;
+        while let Some(r) = rows.next()? {
+            out.execute(
+                "INSERT INTO media_categories (info_hash, file_index, category_id) VALUES (?1, ?2, ?3)",
+                params![r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?],
+            )?;
+        }
         Ok(())
     })
 }
 
-/// Exporta uma biblioteca, ou todas (`None`), como um arquivo `.enxamecast`.
+/// Exports one library, or all of them (`None`), as an `.enxamecast` file.
 ///
-/// Escreve num arquivo temporário ao lado e só troca no fim: se algo falhar,
-/// um arquivo que já existia no destino continua intacto.
+/// Writes to a temporary file alongside and only swaps at the end: if something fails,
+/// a file that already existed at the destination stays intact.
 pub fn export_file(db: &Db, library_id: Option<i64>, dest: &Path) -> anyhow::Result<()> {
     let dir = dest
         .parent()
@@ -174,7 +219,7 @@ pub fn export_file(db: &Db, library_id: Option<i64>, dest: &Path) -> anyhow::Res
     result
 }
 
-/// Importa um arquivo `.enxamecast` (exportado por este app ou por outra pessoa).
+/// Imports an `.enxamecast` file (exported by this app or by someone else).
 pub fn import_file(db: &Db, path: &Path) -> anyhow::Result<ImportReport> {
     let meta = std::fs::metadata(path).with_context(|| tr!("Não achei {}", "Could not find {}", "No se encontró {}", path.display()))?;
     if meta.len() > MAX_IMPORT_BYTES {
@@ -197,7 +242,7 @@ pub fn import_file(db: &Db, path: &Path) -> anyhow::Result<ImportReport> {
 }
 
 fn harden(c: &Connection) -> anyhow::Result<()> {
-    // Sem anexar outros arquivos e com o modo defensivo do SQLite ligado.
+    // No attaching other files, and with SQLite's defensive mode on.
     c.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
     c.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
     c.set_db_config(
@@ -234,7 +279,7 @@ struct SrcTorrent {
     torrent_file: Option<Vec<u8>>,
 }
 
-/// Confere se os bytes são um .torrent válido deste info hash.
+/// Checks whether the bytes are a valid .torrent for this info hash.
 fn torrent_file_matches(bytes: &[u8], info_hash: &str) -> bool {
     if bytes.len() > MAX_TORRENT_FILE_BYTES {
         return false;
@@ -267,16 +312,23 @@ fn merge(db: &Db, src: &Connection) -> anyhow::Result<ImportReport> {
     }
 
     let has_meta = table_exists(src, "media_meta")?;
+    let has_categories =
+        table_exists(src, "categories")? && table_exists(src, "media_categories")?;
+    // Files from versions up to 0.1.1 have no library cover.
+    let cover_col = if column_exists(src, "libraries", "cover")? { "cover" } else { "NULL" };
 
-    // Lê as listas da origem antes de mexer no banco do app.
-    let libraries: Vec<(i64, String, String)> = {
-        let mut st =
-            src.prepare("SELECT id, name, description FROM libraries ORDER BY id LIMIT 1000")?;
+    // Reads the source's lists before touching the app's database.
+    let libraries: Vec<(i64, String, String, Option<Vec<u8>>)> = {
+        let mut st = src.prepare(&format!(
+            "SELECT id, name, description, {cover_col} FROM libraries ORDER BY id LIMIT 1000"
+        ))?;
         let rows = st.query_map([], |r| {
             Ok((
                 r.get(0)?,
                 r.get(1)?,
                 r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                r.get::<_, Option<Vec<u8>>>(3)?
+                    .filter(|b| is_acceptable_image(b, ArtKind::Poster)),
             ))
         })?;
         rows.collect::<Result<_, _>>()?
@@ -337,6 +389,7 @@ fn merge(db: &Db, src: &Connection) -> anyhow::Result<ImportReport> {
         items_added: 0,
         items_skipped: 0,
         torrents_added: 0,
+        categories_added: 0,
     };
 
     db.with_conn(|c| -> anyhow::Result<()> {
@@ -351,7 +404,7 @@ fn merge(db: &Db, src: &Connection) -> anyhow::Result<ImportReport> {
                 let n = truncate(&t.name, 300);
                 if n.is_empty() { t.info_hash.clone() } else { n }
             };
-            // O magnet salvo tem que apontar para o mesmo hash; se não, refaz a partir do hash.
+            // The saved magnet must point to the same hash; if not, rebuild it from the hash.
             let magnet = match parse_input(&t.magnet) {
                 Ok(m) if m.info_hash == t.info_hash => m.magnet,
                 _ => parse_input(&t.info_hash)?.magnet,
@@ -394,7 +447,7 @@ fn merge(db: &Db, src: &Connection) -> anyhow::Result<ImportReport> {
         }
 
         let mut names = Vec::new();
-        for (src_id, lib_name, description) in &libraries {
+        for (src_id, lib_name, description, cover) in &libraries {
             let base = {
                 let n = truncate(lib_name, 200);
                 if n.is_empty() { tr!("Biblioteca importada", "Imported library", "Biblioteca importada") } else { n }
@@ -410,8 +463,8 @@ fn merge(db: &Db, src: &Connection) -> anyhow::Result<ImportReport> {
                 k += 1;
             }
             tx.execute(
-                "INSERT INTO libraries (name, description) VALUES (?1, ?2)",
-                params![name, truncate(description, 5000)],
+                "INSERT INTO libraries (name, description, cover) VALUES (?1, ?2, ?3)",
+                params![name, truncate(description, 5000), cover],
             )?;
             let new_id = tx.last_insert_rowid();
             if report.library_id == 0 {
@@ -451,6 +504,9 @@ fn merge(db: &Db, src: &Connection) -> anyhow::Result<ImportReport> {
         if has_meta {
             import_media_meta(src, &tx)?;
         }
+        if has_categories {
+            report.categories_added = import_categories(src, &tx)?;
+        }
         report.library_name = names.join(", ");
         tx.commit()?;
         Ok(())
@@ -459,10 +515,10 @@ fn merge(db: &Db, src: &Connection) -> anyhow::Result<ImportReport> {
     Ok(report)
 }
 
-/// Traz título, descrição e imagens dos vídeos importados.
+/// Brings in the title, description and images of the imported videos.
 ///
-/// O que a pessoa já preencheu não é trocado: só os campos vazios recebem o
-/// valor do arquivo. As imagens são lidas uma linha por vez, por causa do tamanho.
+/// What the user has already filled in is not replaced: only empty fields get the
+/// value from the file. Images are read one row at a time because of their size.
 fn import_media_meta(src: &Connection, tx: &Connection) -> anyhow::Result<()> {
     let mut st = src.prepare(
         "SELECT info_hash, file_index, title, overview, poster, backdrop FROM media_meta LIMIT 1000000",
@@ -502,6 +558,73 @@ fn import_media_meta(src: &Connection, tx: &Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Brings in the imported videos' categories and returns how many were created.
+///
+/// Categories with the same name (ignoring case) are merged with those the
+/// user already has, and the categories the video already had remain.
+fn import_categories(src: &Connection, tx: &Connection) -> anyhow::Result<usize> {
+    let rows: Vec<(i64, String, String)> = {
+        let mut st = src.prepare(&format!(
+            "SELECT id, name, color FROM categories ORDER BY id LIMIT {MAX_CATEGORIES}"
+        ))?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+            ))
+        })?;
+        rows.collect::<Result<_, _>>()?
+    };
+
+    let mut existing: i64 = tx.query_row("SELECT count(*) FROM categories", [], |r| r.get(0))?;
+    let mut added = 0;
+    let mut map = std::collections::HashMap::new();
+    for (src_id, name, color) in rows {
+        let Ok(name) = clean_category_name(&name) else { continue };
+        let local = match category_id_by_name(tx, &name)? {
+            Some(id) => id,
+            None => {
+                if existing as usize >= MAX_CATEGORIES {
+                    continue;
+                }
+                tx.execute(
+                    "INSERT INTO categories (name, name_key, color) VALUES (?1, ?2, ?3)",
+                    params![name, category_key(&name), clean_color(&color).unwrap_or_default()],
+                )?;
+                existing += 1;
+                added += 1;
+                tx.last_insert_rowid()
+            }
+        };
+        map.insert(src_id, local);
+    }
+    if map.is_empty() {
+        return Ok(0);
+    }
+
+    let mut st = src.prepare(
+        "SELECT info_hash, file_index, category_id FROM media_categories LIMIT 1000000",
+    )?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        let hash = r.get::<_, String>(0)?.to_ascii_lowercase();
+        let index: i64 = r.get(1)?;
+        let Some(&category) = map.get(&r.get::<_, i64>(2)?) else { continue };
+        let in_library = tx
+            .prepare_cached("SELECT 1 FROM library_items WHERE info_hash = ?1 AND file_index = ?2")?
+            .exists(params![hash, index])?;
+        if !in_library {
+            continue;
+        }
+        tx.prepare_cached(
+            "INSERT OR IGNORE INTO media_categories (info_hash, file_index, category_id) VALUES (?1, ?2, ?3)",
+        )?
+        .execute(params![hash, index, category])?;
+    }
+    Ok(added)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -534,7 +657,7 @@ mod tests {
                     },
                 ],
             },
-            // Não é um .torrent de verdade: tem que ser descartado na importação.
+            // Not a real .torrent: it must be discarded on import.
             Some(b"lixo"),
         )
         .unwrap();
@@ -553,7 +676,7 @@ mod tests {
         let file = dir.path().join("curtas.enxamecast");
         export_file(&db, Some(id), &file).unwrap();
 
-        // O arquivo exportado é um SQLite comum.
+        // The exported file is an ordinary SQLite database.
         let check = Connection::open(&file).unwrap();
         let n: i64 = check
             .query_row("SELECT count(*) FROM library_items", [], |r| r.get(0))
@@ -573,7 +696,7 @@ mod tests {
         assert!(t.torrent_file.is_none(), ".torrent inválido é descartado");
         assert_eq!(t.info.files.len(), 2);
 
-        // Importar de novo cria outra biblioteca com nome diferente e não duplica torrents.
+        // Importing again creates another library with a different name and does not duplicate torrents.
         let rep2 = import_file(&other, &file).unwrap();
         assert_eq!(rep2.library_name, "Curtas abertos (imported)");
         assert_eq!(rep2.torrents_added, 0);
@@ -595,12 +718,12 @@ mod tests {
         db.save_media_text(H, 0, "Sintel", "Uma garota e um dragão").unwrap();
         db.set_media_image(H, 0, ArtKind::Poster, Some(&poster)).unwrap();
         db.set_media_image(H, 0, ArtKind::Backdrop, Some(&backdrop)).unwrap();
-        // Arquivo do mesmo torrent que não está na biblioteca: não é exportado.
+        // File from the same torrent that is not in the library: not exported.
         db.save_media_text(H, 1, "fora da biblioteca", "").unwrap();
 
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("curtas.enxamecast");
-        // Exportar por cima de um arquivo existente funciona e não deixa temporários.
+        // Exporting over an existing file works and leaves no temporary files.
         std::fs::write(&file, "antigo").unwrap();
         export_file(&db, Some(id), &file).unwrap();
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
@@ -613,7 +736,7 @@ mod tests {
         assert_eq!(other.media_image(H, 0, ArtKind::Backdrop).unwrap(), Some(backdrop));
         assert!(other.media_meta_one(H, 1).unwrap().is_none());
 
-        // O que a pessoa já escreveu fica; só o que está vazio é preenchido.
+        // What the user has already written stays; only what is empty gets filled in.
         let mine = Db::open_in_memory().unwrap();
         mine.save_media_text(H, 0, "Meu título", "").unwrap();
         import_file(&mine, &file).unwrap();
@@ -640,7 +763,7 @@ mod tests {
     #[test]
     fn exports_all_libraries() {
         let (db, _) = seeded();
-        // O mesmo vídeo em duas bibliotecas, com informações preenchidas.
+        // The same video in two libraries, with information filled in.
         let second = db.create_library("Favoritos", "").unwrap();
         db.add_library_item(second.id, H, 0, "Sintel de novo").unwrap();
         db.save_media_text(H, 0, "Sintel", "").unwrap();
@@ -656,8 +779,132 @@ mod tests {
         let fav = libs.iter().find(|l| l.name == "Favoritos").unwrap();
         assert_eq!(other.library_items(fav.id).unwrap()[0].title, "Sintel de novo");
 
-        // Sem nenhuma biblioteca não há o que exportar.
+        // With no libraries there is nothing to export.
         assert!(export_file(&Db::open_in_memory().unwrap(), None, &file).is_err());
+    }
+
+    #[test]
+    fn categories_roundtrip() {
+        let (db, id) = seeded();
+        let doc = db.create_category("Documentário", "#112233").unwrap();
+        let anim = db.create_category("Animação", "").unwrap();
+        let unused = db.create_category("Sem uso", "").unwrap();
+        db.set_media_categories(H, 0, &[doc.id, anim.id]).unwrap();
+        // Video outside the library: its category does not go into the file.
+        let outside = db.create_category("Fora", "").unwrap();
+        db.set_media_categories(H, 1, &[outside.id]).unwrap();
+        let _ = unused;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.enxamecast");
+        export_file(&db, Some(id), &file).unwrap();
+        let check = Connection::open(&file).unwrap();
+        let names: Vec<String> = check
+            .prepare("SELECT name FROM categories ORDER BY name")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(names, ["Animação", "Documentário"]);
+        drop(check);
+
+        // The recipient already has "DOCUMENTÁRIO": merged by name, ignoring case.
+        let other = Db::open_in_memory().unwrap();
+        let mine = other.create_category("DOCUMENTÁRIO", "").unwrap();
+        let rep = import_file(&other, &file).unwrap();
+        assert_eq!(rep.categories_added, 1);
+        let cats = other.list_categories().unwrap();
+        assert_eq!(cats.len(), 2);
+        assert_eq!(cats.iter().find(|c| c.id == mine.id).unwrap().color, "", "a cor da pessoa fica");
+        let item = &other.library_items(rep.library_id).unwrap()[0];
+        assert_eq!(item.category_ids.len(), 2);
+        assert!(item.category_ids.contains(&mine.id));
+
+        // Importing again duplicates nothing.
+        let rep = import_file(&other, &file).unwrap();
+        assert_eq!(rep.categories_added, 0);
+        assert_eq!(other.list_categories().unwrap().len(), 2);
+        assert_eq!(other.media_categories(H, 0).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn library_cover_roundtrip() {
+        let (db, id) = seeded();
+        let cover = jpeg(40, 60, ArtKind::Poster);
+        db.set_library_cover(id, Some(&cover)).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.enxamecast");
+        export_file(&db, Some(id), &file).unwrap();
+        let other = Db::open_in_memory().unwrap();
+        let rep = import_file(&other, &file).unwrap();
+        assert_eq!(other.library_cover(rep.library_id).unwrap(), Some(cover));
+
+        // A cover that is not a valid image is discarded, and the library is imported anyway.
+        db.set_library_cover(id, Some(b"<svg onload=x>")).unwrap();
+        export_file(&db, Some(id), &file).unwrap();
+        let rep = import_file(&other, &file).unwrap();
+        assert_eq!(rep.items_added, 1);
+        assert!(other.library_cover(rep.library_id).unwrap().is_none());
+    }
+
+    /// New files still open in old versions of the app (up to 0.1.1).
+    #[test]
+    fn new_files_stay_readable_by_old_versions() {
+        let (db, id) = seeded();
+        let cat = db.create_category("Curta", "").unwrap();
+        db.set_media_categories(H, 0, &[cat.id]).unwrap();
+        db.set_library_cover(id, Some(&jpeg(40, 60, ArtKind::Poster))).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.enxamecast");
+        export_file(&db, Some(id), &file).unwrap();
+
+        let c = Connection::open(&file).unwrap();
+        let meta = |k: &str| -> String {
+            c.query_row(&format!("SELECT value FROM {META_TABLE} WHERE key = ?1"), [k], |r| r.get(0))
+                .unwrap()
+        };
+        // Version 0.1.1 rejects files with a format_version greater than 1.
+        assert_eq!(meta("format_version"), "1");
+        assert_eq!(meta("features"), LIBRARY_FORMAT_FEATURES);
+        // The queries version 0.1.1 runs when importing.
+        for q in [
+            "SELECT id, name, description FROM libraries",
+            "SELECT info_hash, name, magnet, total_size, torrent_file FROM torrents",
+            "SELECT info_hash, file_index, path, name, size FROM torrent_files",
+            "SELECT library_id, info_hash, file_index, title, notes FROM library_items",
+            "SELECT info_hash, file_index, title, overview, poster, backdrop FROM media_meta",
+        ] {
+            c.prepare(q).unwrap().query([]).unwrap().next().expect(q);
+        }
+    }
+
+    /// File exported by version 0.1.1: no cover or categories.
+    #[test]
+    fn imports_files_from_old_versions() {
+        let src = Connection::open_in_memory().unwrap();
+        src.execute_batch(&format!(
+            "CREATE TABLE libraries (
+                id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+             CREATE TABLE torrents (info_hash TEXT PRIMARY KEY, name TEXT NOT NULL, magnet TEXT NOT NULL,
+                total_size INTEGER NOT NULL DEFAULT 0, torrent_file BLOB);
+             CREATE TABLE torrent_files (info_hash TEXT, file_index INTEGER, path TEXT, name TEXT,
+                size INTEGER, is_video INTEGER);
+             CREATE TABLE library_items (id INTEGER PRIMARY KEY, library_id INTEGER, info_hash TEXT,
+                file_index INTEGER, title TEXT, notes TEXT NOT NULL DEFAULT '');
+             INSERT INTO libraries (id, name) VALUES (1, 'Antiga');
+             INSERT INTO torrents (info_hash, name, magnet) VALUES ('{H}', 'Sintel', 'magnet:?xt=urn:btih:{H}');
+             INSERT INTO torrent_files VALUES ('{H}', 0, 'a.mp4', 'a.mp4', 10, 1);
+             INSERT INTO library_items (library_id, info_hash, file_index, title) VALUES (1, '{H}', 0, 'A');"
+        ))
+        .unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let rep = merge(&db, &src).unwrap();
+        assert_eq!((rep.items_added, rep.categories_added), (1, 0));
+        assert!(!db.get_library(rep.library_id).unwrap().unwrap().has_cover);
     }
 
     #[test]
@@ -680,7 +927,7 @@ mod tests {
             std::fs::write(&file, bad).unwrap();
             assert!(import_file(&db, &file).is_err(), "{bad}");
         }
-        // SQLite que não é uma biblioteca.
+        // SQLite file that is not a library.
         std::fs::remove_file(&file).unwrap();
         Connection::open(&file).unwrap().execute_batch("CREATE TABLE a (x)").unwrap();
         assert!(import_file(&db, &file).is_err());
@@ -701,12 +948,12 @@ mod tests {
         );
         let src = Connection::open_in_memory().unwrap();
         src.execute_batch(&sql).unwrap();
-        // Sem a tabela media_meta também importa.
+        // Also imports without the media_meta table.
         let rep = merge(&db, &src).unwrap();
         assert_eq!(rep.library_name, "Imported library");
         assert_eq!(rep.items_added, 1);
         assert_eq!(rep.items_skipped, 2);
-        // O magnet com hash diferente foi refeito a partir do hash certo.
+        // The magnet with a different hash was rebuilt from the correct hash.
         let t = db.get_torrent(H).unwrap().unwrap();
         assert!(t.info.magnet.contains(H));
     }

@@ -1,7 +1,7 @@
-//! Comandos chamados pela interface com `invoke`.
+//! Commands called by the interface with `invoke`.
 //!
-//! Todos devolvem `Result<_, String>`: o texto do erro aparece para a pessoa,
-//! então as mensagens são em português.
+//! They all return `Result<_, String>`: the error text is shown to the user,
+//! so the messages are in the language chosen in the interface.
 
 use enxame_shared::{preferred_subtitle, tr};
 use std::{path::PathBuf, time::Duration};
@@ -13,7 +13,7 @@ use enxame_core::{
     artwork, subcues, subtitles, transcode,
 };
 use enxame_shared::{
-    ImportReport, Library, LibraryItem, MediaMeta, RecentTorrent,
+    Category, ImportReport, Library, LibraryItem, MediaMeta, RecentTorrent,
     Settings, StreamStats, SubtitleCues, SubtitleTrack, TorrentInfo, WebAudioTrack, WebPlayback,
     WebSubtitleTrack, APP_NAME, LIBRARY_EXTENSION,
 };
@@ -30,12 +30,12 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 fn anyerr(e: anyhow::Error) -> String {
-    // Só a primeira linha costuma ser a mensagem útil; o resto vai para o log.
+    // Usually only the first line is the useful message; the rest goes to the log.
     tracing::warn!("{e:#}");
     e.to_string()
 }
 
-/// Idioma das mensagens do backend, escolhido na interface ("en", "pt-BR", "es").
+/// Language of the backend messages, chosen in the interface ("en", "pt-BR", "es").
 #[tauri::command]
 pub fn set_language(lang: String) {
     if let Some(l) = enxame_shared::lang::Lang::from_code(&lang) {
@@ -60,7 +60,7 @@ pub fn app_info(state: State<'_, AppState>) -> CmdResult<AppInfo> {
     })
 }
 
-/// Lê um magnet e devolve a lista de arquivos. Usa o cache do banco quando já conhece o torrent.
+/// Reads a magnet and returns the file list. Uses the database cache when the torrent is already known.
 #[tauri::command]
 pub async fn resolve_magnet(state: State<'_, AppState>, input: String) -> CmdResult<TorrentInfo> {
     let magnet = parse_input(&input).map_err(anyerr)?;
@@ -69,7 +69,7 @@ pub async fn resolve_magnet(state: State<'_, AppState>, input: String) -> CmdRes
     Ok(info)
 }
 
-/// Garante metadados e o .torrent em cache, buscando na rede se preciso.
+/// Ensures the metadata and the .torrent are cached, fetching from the network if needed.
 async fn ensure_metadata(
     state: &AppState,
     magnet: &ParsedMagnet,
@@ -122,9 +122,9 @@ fn subtitle_lang() -> &'static str {
     }
 }
 
-// ---------- player embutido (FFmpeg + <video>) ----------
+// ---------- built-in player (FFmpeg + <video>) ----------
 
-/// Abre o torrent e descobre como tocar o vídeo no `<video>` do app.
+/// Opens the torrent and works out how to play the video in the app's `<video>`.
 #[tauri::command]
 pub async fn prepare_web_playback(
     state: State<'_, AppState>,
@@ -165,7 +165,7 @@ pub async fn prepare_web_playback(
     let probe = transcode::probe(&ffprobe, &direct_url)
         .await
         .map_err(anyerr)?;
-    // Faixa padrão: a marcada como "default", senão a primeira.
+    // Default track: the one marked "default", otherwise the first.
     let default_audio = probe.audio.iter().position(|a| a.default).unwrap_or(0);
     let mode = transcode::decide(&probe, &file.name, default_audio);
     let audio_tracks = probe
@@ -222,9 +222,9 @@ pub async fn prepare_web_playback(
     })
 }
 
-/// Legendas de texto do vídeo: arquivos do torrent primeiro, depois as embutidas.
-/// A legenda já vem ligada só se o áudio padrão não estiver no idioma da pessoa
-/// (ou se houver uma legenda forçada no idioma dela).
+/// The video's text subtitles: torrent files first, then the embedded ones.
+/// A subtitle starts turned on only if the default audio is not in the user's language
+/// (or if there is a forced subtitle in their language).
 fn web_subtitles(
     info: &TorrentInfo,
     file_index: usize,
@@ -236,7 +236,7 @@ fn web_subtitles(
         .into_iter()
         .filter(|t| {
             let name = info.files.get(t.file_index).map(|f| f.name.to_ascii_lowercase());
-            // .sub/.idx são imagens (VobSub): o player só mostra legenda em texto.
+            // .sub/.idx are images (VobSub): the player only shows text subtitles.
             !name.is_some_and(|n| n.ends_with(".sub") || n.ends_with(".idx"))
         })
         .map(|t| WebSubtitleTrack {
@@ -286,7 +286,7 @@ fn web_subtitles(
         })
         .collect();
     let default = if audio_is_mine {
-        // Só a forçada no idioma da pessoa (falas em outra língua).
+        // Only the forced one in the user's language (lines in another language).
         tracks.iter().position(|t| {
             t.forced && t.lang.as_deref().and_then(|l| l.split('-').next()) == Some(want_prefix)
         })
@@ -296,19 +296,19 @@ fn web_subtitles(
     (tracks, default)
 }
 
-/// Legenda em andamento no player embutido (só uma por vez).
+/// Subtitle in progress in the built-in player (only one at a time).
 static SUBTITLE_JOB: std::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>> =
     std::sync::Mutex::new(None);
 
 fn stop_subtitle_job() {
     if let Some(job) = SUBTITLE_JOB.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        // Solta o processo: o FFmpeg morre junto (kill_on_drop).
+        // Drops the process: FFmpeg dies with it (kill_on_drop).
         job.abort();
     }
 }
 
-/// Começa a mandar as falas da legenda `track_id` pelo evento `subtitle-cues`.
-/// Embutidas começam em `start`; arquivos vêm inteiros.
+/// Starts sending the cues of subtitle `track_id` through the `subtitle-cues` event.
+/// Embedded ones start at `start`; files come whole.
 #[tauri::command]
 pub fn start_subtitles(
     app: AppHandle,
@@ -397,7 +397,7 @@ enum SubSource {
     File(SubtitleTrack),
 }
 
-/// Roda o FFmpeg e entrega as falas em lotes, conforme saem.
+/// Runs FFmpeg and delivers the cues in batches, as they come out.
 async fn run_subtitle_ffmpeg(
     ffmpeg: &std::path::Path,
     args: &[String],
@@ -440,15 +440,15 @@ pub fn stop_subtitles() {
     stop_subtitle_job();
 }
 
-/// Erros da interface (exceções de JavaScript e panics do Rust/WebAssembly) vão para o
-/// log do app: o webview do Linux não tem console visível.
+/// Interface errors (JavaScript exceptions and Rust/WebAssembly panics) go to the
+/// app's log: the Linux webview has no visible console.
 #[tauri::command]
 pub fn ui_log(message: String) {
     let message: String = message.chars().take(4000).collect();
     tracing::warn!(target: "interface", "{message}");
 }
 
-/// Guarda a posição do player embutido e mantém o torrent aberto.
+/// Saves the built-in player's position and keeps the torrent open.
 #[tauri::command]
 pub fn web_progress(
     state: State<'_, AppState>,
@@ -469,9 +469,9 @@ pub fn web_progress(
     Ok(())
 }
 
-// ---------- informações dos vídeos (preenchidas pela pessoa) ----------
+// ---------- video information (filled in by the user) ----------
 
-/// Título, descrição e pôster dos vídeos do torrent.
+/// Title, description and poster of the torrent's videos.
 #[tauri::command]
 pub fn media_meta(state: State<'_, AppState>, info_hash: String) -> CmdResult<Vec<MediaMeta>> {
     state.db.media_meta_for(&info_hash).map_err(anyerr)
@@ -511,18 +511,13 @@ fn art_kind(kind: &str) -> CmdResult<artwork::ArtKind> {
     artwork::ArtKind::parse(kind).ok_or_else(|| "kind".to_string())
 }
 
-/// Pede uma imagem ao sistema, converte para JPEG e grava. `None` se a pessoa cancelou.
-#[tauri::command]
-pub async fn pick_media_image(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    info_hash: String,
-    file_index: usize,
-    kind: String,
+/// Asks the system for an image and converts it to JPEG. `None` if the user canceled.
+async fn pick_image(
+    app: &AppHandle,
+    kind: artwork::ArtKind,
     dialog_title: Option<String>,
     filter_label: Option<String>,
-) -> CmdResult<Option<MediaMeta>> {
-    let kind = art_kind(&kind)?;
+) -> CmdResult<Option<Vec<u8>>> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
@@ -538,7 +533,7 @@ pub async fn pick_media_image(
         return Ok(None);
     };
     let path: PathBuf = path.into_path().map_err(err)?;
-    // Reduzir uma foto grande demora um pouco: fora da thread do Tauri.
+    // Scaling down a large photo takes a while: off the Tauri thread.
     let jpeg = tauri::async_runtime::spawn_blocking(move || {
         let data = std::fs::read(&path)?;
         artwork::to_jpeg(&data, kind)
@@ -546,6 +541,24 @@ pub async fn pick_media_image(
     .await
     .map_err(err)?
     .map_err(anyerr)?;
+    Ok(Some(jpeg))
+}
+
+/// Asks the system for an image, converts it to JPEG and stores it. `None` if the user canceled.
+#[tauri::command]
+pub async fn pick_media_image(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    info_hash: String,
+    file_index: usize,
+    kind: String,
+    dialog_title: Option<String>,
+    filter_label: Option<String>,
+) -> CmdResult<Option<MediaMeta>> {
+    let kind = art_kind(&kind)?;
+    let Some(jpeg) = pick_image(&app, kind, dialog_title, filter_label).await? else {
+        return Ok(None);
+    };
     state
         .db
         .set_media_image(&info_hash, file_index, kind, Some(&jpeg))
@@ -568,7 +581,7 @@ pub fn remove_media_image(
     one_meta(&state, &info_hash, file_index)
 }
 
-/// Imagem de fundo como `data:` URL.
+/// Background image as a `data:` URL.
 #[tauri::command]
 pub fn media_backdrop(
     state: State<'_, AppState>,
@@ -591,7 +604,49 @@ pub fn stream_stats(
     Ok(state.engine.stats(&info_hash, file_index))
 }
 
-// ---------- bibliotecas ----------
+// ---------- categories ----------
+
+#[tauri::command]
+pub fn list_categories(state: State<'_, AppState>) -> CmdResult<Vec<Category>> {
+    state.db.list_categories().map_err(anyerr)
+}
+
+#[tauri::command]
+pub fn create_category(state: State<'_, AppState>, name: String, color: String) -> CmdResult<Category> {
+    state.db.create_category(&name, &color).map_err(anyerr)
+}
+
+#[tauri::command]
+pub fn update_category(
+    state: State<'_, AppState>,
+    id: i64,
+    name: String,
+    color: String,
+) -> CmdResult<Category> {
+    state.db.update_category(id, &name, &color).map_err(anyerr)
+}
+
+#[tauri::command]
+pub fn delete_category(state: State<'_, AppState>, id: i64) -> CmdResult<()> {
+    state.db.delete_category(id).map_err(anyerr)
+}
+
+/// Replaces a video's categories and returns the resulting ones.
+#[tauri::command]
+pub fn set_media_categories(
+    state: State<'_, AppState>,
+    info_hash: String,
+    file_index: usize,
+    category_ids: Vec<i64>,
+) -> CmdResult<Vec<i64>> {
+    state
+        .db
+        .set_media_categories(&info_hash, file_index, &category_ids)
+        .map_err(anyerr)?;
+    state.db.media_categories(&info_hash, file_index).map_err(anyerr)
+}
+
+// ---------- libraries ----------
 
 #[tauri::command]
 pub fn list_libraries(state: State<'_, AppState>) -> CmdResult<Vec<Library>> {
@@ -621,6 +676,48 @@ pub fn update_library(
         .db
         .update_library(id, &name, &description)
         .map_err(anyerr)
+}
+
+fn library_or_err(state: &AppState, id: i64) -> CmdResult<Library> {
+    state
+        .db
+        .get_library(id)
+        .map_err(anyerr)?
+        .ok_or_else(|| tr!("Biblioteca não encontrada.", "Library not found.", "Biblioteca no encontrada."))
+}
+
+/// Asks for an image and stores it as the library cover. `None` if the user canceled.
+#[tauri::command]
+pub async fn pick_library_cover(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    dialog_title: Option<String>,
+    filter_label: Option<String>,
+) -> CmdResult<Option<Library>> {
+    let Some(jpeg) =
+        pick_image(&app, artwork::ArtKind::Poster, dialog_title, filter_label).await?
+    else {
+        return Ok(None);
+    };
+    state.db.set_library_cover(id, Some(&jpeg)).map_err(anyerr)?;
+    library_or_err(&state, id).map(Some)
+}
+
+#[tauri::command]
+pub fn remove_library_cover(state: State<'_, AppState>, id: i64) -> CmdResult<Library> {
+    state.db.set_library_cover(id, None).map_err(anyerr)?;
+    library_or_err(&state, id)
+}
+
+/// Library cover as a `data:` URL.
+#[tauri::command]
+pub fn library_cover(state: State<'_, AppState>, id: i64) -> CmdResult<Option<String>> {
+    Ok(state
+        .db
+        .library_cover(id)
+        .map_err(anyerr)?
+        .map(|b| enxame_core::db::image_data_url(&b)))
 }
 
 #[tauri::command]
@@ -665,7 +762,7 @@ pub fn remove_library_item(state: State<'_, AppState>, item_id: i64) -> CmdResul
     state.db.remove_library_item(item_id).map_err(anyerr)
 }
 
-/// Exporta a biblioteca, ou todas num arquivo só (`id` vazio). Devolve o caminho salvo, ou `None` se a pessoa cancelou.
+/// Exports the library, or all of them in a single file (empty `id`). Returns the saved path, or `None` if the user canceled.
 #[tauri::command]
 pub async fn export_library(
     app: AppHandle,
@@ -707,12 +804,12 @@ pub async fn export_library(
         return Ok(None);
     };
     let mut path: PathBuf = path.into_path().map_err(err)?;
-    // Nem toda janela de salvar completa a extensão. Sem ela, o arquivo não apareceria ao importar.
+    // Not every save dialog completes the extension. Without it, the file would not show up when importing.
     if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case(LIBRARY_EXTENSION)) {
         let mut name = path.into_os_string();
         name.push(format!(".{LIBRARY_EXTENSION}"));
         path = name.into();
-        // A janela só confirmou a troca do nome sem extensão.
+        // The dialog only confirmed replacing the name without the extension.
         if path.exists() {
             return Err(tr!("Já existe um arquivo {}", "A file already exists at {}", "Ya existe un archivo {}", path.display()));
         }
@@ -721,7 +818,7 @@ pub async fn export_library(
     Ok(Some(path.display().to_string()))
 }
 
-/// Importa um arquivo .enxamecast. Devolve `None` se a pessoa cancelou.
+/// Imports an .enxamecast file. Returns `None` if the user canceled.
 #[tauri::command]
 pub async fn import_library(
     app: AppHandle,
@@ -745,14 +842,14 @@ pub async fn import_library(
     };
     let path: PathBuf = path.into_path().map_err(err)?;
     let report = library_io::import_file(&state.db, &path).map_err(anyerr)?;
-    // Arquivos feitos por versões antigas trazem imagens em AVIF.
+    // Files made by old versions carry AVIF images.
     if let Err(e) = artwork::convert_old_images(&state.db).await {
         tracing::warn!("imagens antigas: {e:#}");
     }
     Ok(Some(report))
 }
 
-// ---------- termos de uso ----------
+// ---------- terms of use ----------
 
 #[tauri::command]
 pub fn terms_status(state: State<'_, AppState>) -> CmdResult<bool> {
@@ -769,7 +866,7 @@ pub fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
-// ---------- configurações ----------
+// ---------- settings ----------
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
@@ -784,7 +881,7 @@ pub fn save_settings(state: State<'_, AppState>, settings: Settings) -> CmdResul
     Ok(saved)
 }
 
-/// Liga ou desliga só o compartilhamento (o botão do player). Vale na hora.
+/// Turns only sharing on or off (the player's button). Takes effect immediately.
 #[tauri::command]
 pub fn set_sharing(state: State<'_, AppState>, enabled: bool) -> CmdResult<Settings> {
     let mut settings = state.db.settings().map_err(anyerr)?;

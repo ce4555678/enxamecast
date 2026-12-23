@@ -1,8 +1,9 @@
-use enxame_shared::APP_NAME;
+use enxame_shared::{Library, APP_NAME};
 use leptos::{prelude::*, task::spawn_local};
 
 use crate::{
     api,
+    components::poster::{glyph, Glyph, Poster},
     state::{use_store, View},
 };
 
@@ -45,6 +46,7 @@ pub fn Sidebar() -> impl IntoView {
             match api::import_library().await {
                 Ok(Some(r)) => {
                     store.reload_libraries();
+                    store.reload_categories();
                     let t = store.tu();
                     store.notify((t.imported)(
                         &r.library_name,
@@ -86,15 +88,25 @@ pub fn Sidebar() -> impl IntoView {
             <div class="nav-section">
                 <div class="nav-title">
                     <span>{move || store.t().libraries}</span>
-                    <button class="icon-btn" title=move || store.t().new_library aria-label=move || store.t().new_library on:click=move |_| creating.update(|c| *c = !*c)>"+"</button>
+                    <button
+                        class="icon-btn"
+                        title=move || store.t().new_library
+                        aria-label=move || store.t().new_library
+                        aria-expanded=move || creating.get().to_string()
+                        on:click=move |_| creating.update(|c| *c = !*c)
+                    >
+                        {glyph(Glyph::Plus)}
+                    </button>
                 </div>
                 <Show when=move || creating.get()>
                     <form class="inline-form" on:submit=move |ev| { ev.prevent_default(); create(); }>
                         <input
                             placeholder=move || store.t().library_name
+                            aria-label=move || store.t().library_name
                             autofocus
                             prop:value=move || new_name.get()
                             on:input=move |ev| new_name.set(event_target_value(&ev))
+                            on:keydown=move |ev| if ev.key() == "Escape" { creating.set(false) }
                         />
                         <button class="btn small primary" type="submit">{move || store.t().create}</button>
                     </form>
@@ -102,11 +114,17 @@ pub fn Sidebar() -> impl IntoView {
                 <div class="nav-libs">
                     <For
                         each=move || store.libraries.get()
-                        key=|l| (l.id, l.name.clone(), l.item_count)
+                        key=|l| (l.id, l.name.clone(), l.item_count, l.updated_at.clone())
                         children=move |lib| {
                             let id = lib.id;
                             view! {
-                                <button class="nav-item lib" class:active=move || store.view.get() == View::Library(id) on:click=move |_| store.navigate(View::Library(id))>
+                                <button
+                                    class="nav-item lib"
+                                    class:active=move || store.view.get() == View::Library(id)
+                                    aria-current=move || (store.view.get() == View::Library(id)).then_some("page")
+                                    on:click=move |_| store.navigate(View::Library(id))
+                                >
+                                    <LibThumb library=lib.clone()/>
                                     <span class="truncate">{lib.name.clone()}</span>
                                     <span class="count">{lib.item_count}</span>
                                 </button>
@@ -117,11 +135,33 @@ pub fn Sidebar() -> impl IntoView {
                         <p class="muted small pad">{move || store.t().no_libraries}</p>
                     </Show>
                 </div>
-                <button class="btn ghost small" on:click=import>{move || store.t().import_library}</button>
+            </div>
+            <div class="nav-foot">
+                <button class="link-btn" on:click=import>{move || store.t().import_library}</button>
                 <Show when=move || !store.libraries.get().is_empty()>
-                    <button class="btn ghost small" on:click=export_all>{move || store.t().export_all}</button>
+                    <button class="link-btn" on:click=export_all>{move || store.t().export_all}</button>
                 </Show>
             </div>
         </nav>
+    }
+}
+
+/// Thumbnail of the library cover (or the typographic poster with the name).
+#[component]
+fn LibThumb(library: Library) -> impl IntoView {
+    let src: RwSignal<Option<String>> = RwSignal::new(None);
+    if library.has_cover {
+        let id = library.id;
+        spawn_local(async move {
+            if let Ok(c) = api::library_cover(id).await {
+                let _ = src.try_set(c);
+            }
+        });
+    }
+    let initial: String = library.name.chars().take(1).collect();
+    view! {
+        <span class="nav-thumb" aria-hidden="true">
+            <Poster src=src title=initial/>
+        </span>
     }
 }

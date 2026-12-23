@@ -1,22 +1,22 @@
-//! Leitura e validação de links magnet.
+//! Parsing and validation of magnet links.
 
 use enxame_shared::tr;
 use anyhow::{bail, Context};
 use url::Url;
 
-/// Um link magnet já validado.
+/// An already validated magnet link.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedMagnet {
-    /// Info hash v1 em hexadecimal minúsculo (40 caracteres).
+    /// v1 info hash in lowercase hexadecimal (40 characters).
     pub info_hash: String,
-    /// Nome sugerido no próprio link (`dn=`), se houver.
+    /// Name suggested in the link itself (`dn=`), if any.
     pub name: Option<String>,
     pub trackers: Vec<String>,
-    /// Link magnet normalizado (sempre com o hash em hex).
+    /// Normalized magnet link (always with the hash in hex).
     pub magnet: String,
 }
 
-/// Aceita um link `magnet:?xt=urn:btih:...` ou só o info hash (40 hex ou 32 base32).
+/// Accepts a `magnet:?xt=urn:btih:...` link or just the info hash (40 hex or 32 base32).
 pub fn parse_input(input: &str) -> anyhow::Result<ParsedMagnet> {
     let input = input.trim();
     if input.is_empty() {
@@ -37,7 +37,7 @@ pub fn parse_input(input: &str) -> anyhow::Result<ParsedMagnet> {
             "xt" => {
                 let lower = value.to_ascii_lowercase();
                 if let Some(rest) = lower.strip_prefix("urn:btih:") {
-                    // Mantém o valor original para o base32, que diferencia maiúsculas só por convenção.
+                    // Keeps the original value for base32, which is case-sensitive only by convention.
                     let original = &value[value.len() - rest.len()..];
                     hash = Some(normalize_btih(original)?);
                 }
@@ -88,7 +88,7 @@ fn build(info_hash: String, name: Option<String>, trackers: Vec<String>) -> Pars
     }
 }
 
-/// Converte um btih (hex de 40 ou base32 de 32) para hex minúsculo.
+/// Converts a btih (40-char hex or 32-char base32) to lowercase hex.
 pub fn normalize_btih(value: &str) -> anyhow::Result<String> {
     let v = value.trim();
     if v.len() == 40 && v.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -146,7 +146,7 @@ mod tests {
             vec!["udp://explodie.org:6969", "wss://tracker.webtorrent.dev"]
         );
         assert!(m.magnet.starts_with("magnet:?xt=urn:btih:08ada5a7"));
-        // Normalizar de novo dá o mesmo resultado.
+        // Normalizing again gives the same result.
         assert_eq!(parse_input(&m.magnet).unwrap(), m);
     }
 
@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn accepts_base32() {
-        // Base32 de 08ada5a7a6183aae1e09d831df6748d566095a10
+        // Base32 of 08ada5a7a6183aae1e09d831df6748d566095a10
         let b32 = "BCW2LJ5GDA5K4HQJ3AY56Z2I2VTASWQQ";
         assert_eq!(
             normalize_btih(b32).unwrap(),

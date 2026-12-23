@@ -1,4 +1,4 @@
-// Esconde o console extra no Windows em builds de release.
+// Hides the extra console on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {

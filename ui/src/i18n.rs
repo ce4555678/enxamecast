@@ -1,6 +1,6 @@
-//! Traduções da interface. Inglês é o padrão; a escolha fica salva no `localStorage`.
+//! Interface translations. English is the default; the choice is saved in `localStorage`.
 //!
-//! Cada idioma é uma instância de [`Tr`]: se faltar um texto, o código nem compila.
+//! Each language is an instance of [`Tr`]: if a text is missing, the code does not even compile.
 
 use enxame_shared::{TERMS_EN_MD, TERMS_ES_MD, TERMS_MD};
 
@@ -25,7 +25,7 @@ impl Lang {
         }
     }
 
-    /// Nome do idioma escrito nele mesmo.
+    /// The language's name written in itself.
     pub fn native_name(self) -> &'static str {
         match self {
             Lang::En => "English",
@@ -54,7 +54,7 @@ impl Lang {
         }
     }
 
-    /// Idioma salvo, ou inglês.
+    /// Saved language, or English.
     pub fn load() -> Lang {
         storage()
             .and_then(|s| s.get_item(STORAGE_KEY).ok().flatten())
@@ -69,7 +69,7 @@ impl Lang {
         self.apply_to_document();
     }
 
-    /// Atualiza o atributo `lang` do `<html>` (leitores de tela, hifenização).
+    /// Updates the `lang` attribute of `<html>` (screen readers, hyphenation).
     pub fn apply_to_document(self) {
         if let Some(el) = web_sys::window()
             .and_then(|w| w.document())
@@ -84,18 +84,17 @@ fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok().flatten()
 }
 
-/// Todos os textos da interface num idioma.
+/// All the interface texts in one language.
 pub struct Tr {
-    // Geral
+    // General
     pub unexpected_error: &'static str,
     pub loading: &'static str,
     pub save: &'static str,
     pub cancel: &'static str,
     pub create: &'static str,
     pub videos: fn(usize) -> String,
-    pub size_sep_total: fn(&str, &str) -> String,
 
-    // Barra lateral
+    // Sidebar
     pub nav_home: &'static str,
     pub nav_settings: &'static str,
     pub libraries: &'static str,
@@ -108,7 +107,7 @@ pub struct Tr {
     pub libraries_saved_to: fn(&str) -> String,
     pub imported: fn(&str, &str, usize) -> String,
 
-    // Início
+    // Home
     pub home_title: &'static str,
     pub home_lead: &'static str,
     pub open: &'static str,
@@ -124,30 +123,48 @@ pub struct Tr {
     pub other_files: fn(usize) -> String,
     pub subtitles: fn(usize) -> String,
 
-    // Adicionar à biblioteca
+    // Add to library
     pub add_to_library: &'static str,
     pub added_to: fn(&str) -> String,
     pub already_in: fn(&str) -> String,
 
-    // Biblioteca
+    // Library
     pub name: &'static str,
     pub description: &'static str,
     pub description_optional: &'static str,
-    pub rename: &'static str,
     pub export_library: &'static str,
     pub delete: &'static str,
     pub confirm_delete: &'static str,
     pub library_empty: &'static str,
     pub library_saved_to: fn(&str) -> String,
-    pub edit: &'static str,
     pub remove_from_library: &'static str,
     pub title: &'static str,
     pub notes: &'static str,
     pub export_dialog_title: &'static str,
     pub import_dialog_title: &'static str,
     pub library_filter: &'static str,
+    pub library_cover: &'static str,
+    pub set_cover: &'static str,
+    pub remove_cover: &'static str,
+    pub categories: &'static str,
+    pub all_categories: &'static str,
+    pub new_category: &'static str,
+    pub add: &'static str,
+    pub no_categories: &'static str,
+    pub no_items_in_category: &'static str,
+    pub category_color: &'static str,
+    pub close: &'static str,
+    pub edit_library: &'static str,
+    pub delete_library: &'static str,
+    pub delete_library_hint: &'static str,
+    pub edit_video: &'static str,
+    pub change_poster: &'static str,
+    pub play_title: fn(&str) -> String,
+    pub edit_title: fn(&str) -> String,
+    pub section_playback: &'static str,
+    pub section_sharing: &'static str,
 
-    // Tocando agora
+    // Now playing
     pub seeds: &'static str,
     pub health_unknown: &'static str,
     pub health_idle: &'static str,
@@ -157,7 +174,7 @@ pub struct Tr {
     pub health_good: &'static str,
     pub health_title: &'static str,
 
-    // Configurações
+    // Settings
     pub settings_saved: &'static str,
     pub language: &'static str,
     pub buffer_label: fn(u64) -> String,
@@ -172,7 +189,7 @@ pub struct Tr {
     pub terms_of_use: &'static str,
     pub about: fn(&str, &str, &str) -> String,
 
-    // Metadados e player embutido
+    // Metadata and built-in player
     pub edit_info: &'static str,
     pub meta_title: &'static str,
     pub meta_overview: &'static str,
@@ -208,7 +225,7 @@ pub struct Tr {
     pub sharing_off_title: &'static str,
     pub sharing_off: &'static str,
 
-    // Termos
+    // Terms
     pub terms_title: &'static str,
     pub terms_lead: &'static str,
     pub quit: &'static str,
@@ -222,7 +239,6 @@ pub static EN: Tr = Tr {
     cancel: "Cancel",
     create: "Create",
     videos: |n| if n == 1 { "1 video".into() } else { format!("{n} videos") },
-    size_sep_total: |a, b| format!("{a} · {b} total"),
 
     nav_home: "Home",
     nav_settings: "Settings",
@@ -260,19 +276,37 @@ pub static EN: Tr = Tr {
     name: "Name",
     description: "Description",
     description_optional: "Description (optional)",
-    rename: "Rename",
     export_library: "Export",
     delete: "Delete",
     confirm_delete: "Confirm delete",
     library_empty: "Empty library. Open a magnet link and use “+ Library” on a video.",
     library_saved_to: |p| format!("Library saved to {p}"),
-    edit: "Edit",
     remove_from_library: "Remove from library",
     title: "Title",
     notes: "Notes",
     export_dialog_title: "Export library",
     import_dialog_title: "Import library",
     library_filter: "Enxamecast library",
+    library_cover: "Library cover",
+    set_cover: "Cover…",
+    remove_cover: "Remove cover",
+    categories: "Categories",
+    all_categories: "All",
+    new_category: "New category",
+    add: "Add",
+    no_categories: "No categories yet. Create one when editing a video in a library.",
+    no_items_in_category: "No video in this library has this category.",
+    category_color: "Color",
+    close: "Close",
+    edit_library: "Edit library",
+    delete_library: "Delete library",
+    delete_library_hint: "Deleting removes this library and its list. The videos stay in the swarm and in your other libraries.",
+    edit_video: "Edit video",
+    change_poster: "Change poster and synopsis",
+    play_title: |t| format!("Play {t}"),
+    edit_title: |t| format!("Edit {t}"),
+    section_playback: "Playback",
+    section_sharing: "Sharing",
 
     seeds: "Seeds",
     health_unknown: "Searching",
@@ -344,7 +378,6 @@ pub static PT: Tr = Tr {
     cancel: "Cancelar",
     create: "Criar",
     videos: |n| if n == 1 { "1 vídeo".into() } else { format!("{n} vídeos") },
-    size_sep_total: |a, b| format!("{a} · {b} no total"),
 
     nav_home: "Início",
     nav_settings: "Configurações",
@@ -382,19 +415,37 @@ pub static PT: Tr = Tr {
     name: "Nome",
     description: "Descrição",
     description_optional: "Descrição (opcional)",
-    rename: "Renomear",
     export_library: "Exportar",
     delete: "Excluir",
     confirm_delete: "Confirmar exclusão",
     library_empty: "Biblioteca vazia. Abra um link magnet e use “+ Biblioteca” num vídeo.",
     library_saved_to: |p| format!("Biblioteca salva em {p}"),
-    edit: "Editar",
     remove_from_library: "Tirar da biblioteca",
     title: "Título",
     notes: "Notas",
     export_dialog_title: "Exportar biblioteca",
     import_dialog_title: "Importar biblioteca",
     library_filter: "Biblioteca do Enxamecast",
+    library_cover: "Capa da biblioteca",
+    set_cover: "Capa…",
+    remove_cover: "Tirar capa",
+    categories: "Categorias",
+    all_categories: "Todas",
+    new_category: "Nova categoria",
+    add: "Adicionar",
+    no_categories: "Nenhuma categoria ainda. Crie uma ao editar um vídeo numa biblioteca.",
+    no_items_in_category: "Nenhum vídeo desta biblioteca tem essa categoria.",
+    category_color: "Cor",
+    close: "Fechar",
+    edit_library: "Editar biblioteca",
+    delete_library: "Apagar biblioteca",
+    delete_library_hint: "Apagar tira esta biblioteca e a lista dela. Os vídeos continuam no enxame e nas suas outras bibliotecas.",
+    edit_video: "Editar vídeo",
+    change_poster: "Trocar capa e sinopse",
+    play_title: |t| format!("Tocar {t}"),
+    edit_title: |t| format!("Editar {t}"),
+    section_playback: "Reprodução",
+    section_sharing: "Compartilhamento",
 
     seeds: "Seeds",
     health_unknown: "Procurando",
@@ -466,7 +517,6 @@ pub static ES: Tr = Tr {
     cancel: "Cancelar",
     create: "Crear",
     videos: |n| if n == 1 { "1 video".into() } else { format!("{n} videos") },
-    size_sep_total: |a, b| format!("{a} · {b} en total"),
 
     nav_home: "Inicio",
     nav_settings: "Configuración",
@@ -504,19 +554,37 @@ pub static ES: Tr = Tr {
     name: "Nombre",
     description: "Descripción",
     description_optional: "Descripción (opcional)",
-    rename: "Renombrar",
     export_library: "Exportar",
     delete: "Eliminar",
     confirm_delete: "Confirmar eliminación",
     library_empty: "Biblioteca vacía. Abre un enlace magnet y usa “+ Biblioteca” en un video.",
     library_saved_to: |p| format!("Biblioteca guardada en {p}"),
-    edit: "Editar",
     remove_from_library: "Quitar de la biblioteca",
     title: "Título",
     notes: "Notas",
     export_dialog_title: "Exportar biblioteca",
     import_dialog_title: "Importar biblioteca",
     library_filter: "Biblioteca de Enxamecast",
+    library_cover: "Portada de la biblioteca",
+    set_cover: "Portada…",
+    remove_cover: "Quitar portada",
+    categories: "Categorías",
+    all_categories: "Todas",
+    new_category: "Nueva categoría",
+    add: "Añadir",
+    no_categories: "Todavía no hay categorías. Crea una al editar un video en una biblioteca.",
+    no_items_in_category: "Ningún video de esta biblioteca tiene esa categoría.",
+    category_color: "Color",
+    close: "Cerrar",
+    edit_library: "Editar biblioteca",
+    delete_library: "Borrar biblioteca",
+    delete_library_hint: "Borrar quita esta biblioteca y su lista. Los videos siguen en el enjambre y en tus otras bibliotecas.",
+    edit_video: "Editar video",
+    change_poster: "Cambiar portada y sinopsis",
+    play_title: |t| format!("Reproducir {t}"),
+    edit_title: |t| format!("Editar {t}"),
+    section_playback: "Reproducción",
+    section_sharing: "Compartir",
 
     seeds: "Seeds",
     health_unknown: "Buscando",

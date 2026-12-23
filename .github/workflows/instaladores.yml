@@ -1,10 +1,10 @@
-# Gera os instaladores do Enxamecast para Windows e Linux nos servidores do
-# GitHub.
+# Builds the Enxamecast installers for Windows and Linux on GitHub's
+# servers.
 #
-# - Tag de versão (v0.1.0, por exemplo): compila e cria um rascunho de release
-#   com os instaladores. Confira e publique na página Releases.
-# - Aba Actions > Instaladores > Run workflow: só compila; os arquivos ficam em
-#   "Artifacts" no fim da execução.
+# - Version tag (v0.1.0, for example): builds and creates a draft release
+#   with the installers. Check it and publish it on the Releases page.
+# - Actions tab > Instaladores > Run workflow: only builds; the files are under
+#   "Artifacts" at the end of the run.
 name: Instaladores
 
 on:
@@ -31,12 +31,21 @@ jobs:
             exit 1
           fi
 
+      - name: Conferir se as licenças de terceiros estão em dia
+        run: python3 scripts/licencas.py --check
+
   instaladores:
     needs: versao
     strategy:
       fail-fast: false
       matrix:
-        platform: [windows-latest, ubuntu-22.04]
+        include:
+          - platform: windows-latest
+            sistema: windows
+            python: python
+          - platform: ubuntu-22.04
+            sistema: linux
+            python: python3
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
@@ -58,8 +67,20 @@ jobs:
           cargo install trunk --locked
           cargo install tauri-cli --version "^2" --locked
 
+      - name: Baixar o FFmpeg que vai nos instaladores
+        run: ${{ matrix.python }} scripts/ffmpeg.py ${{ matrix.sistema }}
+
       - name: Compilar e empacotar
-        run: cargo tauri build
+        run: cargo tauri build --config src-tauri/ffmpeg-${{ matrix.sistema }}.conf.json
+
+      - name: Conferir o FFmpeg dentro do AppImage
+        if: matrix.sistema == 'linux'
+        run: |
+          appimage="$(realpath target/release/bundle/appimage/*.AppImage)"
+          cd "$(mktemp -d)"
+          "$appimage" --appimage-extract > /dev/null
+          squashfs-root/usr/share/enxamecast/ffmpeg/ffmpeg -version
+          squashfs-root/usr/share/enxamecast/ffmpeg/ffprobe -version
 
       - uses: actions/upload-artifact@v7
         with:

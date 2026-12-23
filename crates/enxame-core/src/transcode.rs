@@ -1,25 +1,41 @@
-//! FFmpeg para tocar no `<video>` do app, no estilo do Jellyfin.
+//! FFmpeg for playing in the app's `<video>`, Jellyfin style.
 //!
-//! O `ffprobe` lê o começo do vídeo (pelo servidor local, então só os pedaços
-//! necessários vêm do enxame) e diz os codecs. Daí sai uma de três formas:
+//! `ffprobe` reads the start of the video (through the local server, so only the
+//! necessary pieces come from the swarm) and reports the codecs. That leads to one of three modes:
 //!
-//! - **Direto:** MP4 com H.264 e AAC já toca no webview, com Range.
-//! - **Remux:** o vídeo é H.264 mas o container não serve (MKV, AVI...). O FFmpeg
-//!   só troca o container para MP4 fragmentado (e converte o áudio se precisar).
-//! - **Transcode:** o vídeo é HEVC, VP9, MPEG-4... O FFmpeg recodifica para H.264.
+//! - **Direct:** MP4 with H.264 and AAC already plays in the webview, with Range.
+//! - **Remux:** the video is H.264 but the container is unsuitable (MKV, AVI...). FFmpeg
+//!   only changes the container to fragmented MP4 (and converts the audio if needed).
+//! - **Transcode:** the video is HEVC, VP9, MPEG-4... FFmpeg re-encodes it to H.264.
 //!
-//! O MP4 fragmentado sai pela saída padrão do FFmpeg direto na resposta HTTP.
-//! Ele não dá para pular com Range: para ir a outro ponto, a interface pede de
-//! novo com `?start=SEGUNDOS` e o FFmpeg recomeça dali (`-ss` antes do `-i`).
+//! The fragmented MP4 goes from FFmpeg's standard output straight into the HTTP response.
+//! It cannot be seeked with Range: to go to another point, the interface requests it
+//! again with `?start=SECONDS` and FFmpeg restarts from there (`-ss` before `-i`).
 
-use std::{path::PathBuf, process::Stdio, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
 
 use anyhow::{bail, Context};
 use enxame_shared::{tr, WebPlayMode};
 use serde::Deserialize;
 use tokio::process::{Child, Command};
 
-/// Procura um programa (ffmpeg, ffprobe) no PATH e nos lugares comuns.
+/// Folder of the FFmpeg that ships with the app, given the executable's folder. Only the
+/// Windows installers and the AppImage have it (see `scripts/ffmpeg.py`).
+fn bundled_dir(exe_dir: &Path) -> PathBuf {
+    if cfg!(windows) {
+        exe_dir.join("ffmpeg")
+    } else {
+        // usr/bin/enxamecast -> usr/share/enxamecast/ffmpeg
+        exe_dir.join("../share/enxamecast/ffmpeg")
+    }
+}
+
+/// Looks for a program (ffmpeg, ffprobe): first the one that ships with the app, then in
+/// the PATH and in the usual places.
 pub fn find_tool(name: &str) -> Option<PathBuf> {
     let exe = if cfg!(windows) {
         format!("{name}.exe")
@@ -27,6 +43,9 @@ pub fn find_tool(name: &str) -> Option<PathBuf> {
         name.to_string()
     };
     let mut candidates = Vec::new();
+    if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
+        candidates.push(bundled_dir(dir).join(&exe));
+    }
     if let Some(path) = std::env::var_os("PATH") {
         candidates.extend(std::env::split_paths(&path).map(|d| d.join(&exe)));
     }
@@ -49,14 +68,14 @@ pub(crate) fn command(program: &std::path::Path) -> Command {
     cmd.stdin(Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]
     {
-        // Sem janela de console piscando no Windows.
+        // No console window flashing on Windows.
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     cmd
 }
 
-/// Faixa de áudio do arquivo.
+/// Audio track of the file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioStream {
     pub codec: String,
@@ -66,7 +85,7 @@ pub struct AudioStream {
     pub default: bool,
 }
 
-/// O que o `ffprobe` descobriu.
+/// What `ffprobe` found out.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Probe {
     pub format_name: String,
@@ -76,11 +95,11 @@ pub struct Probe {
     pub width: u32,
     pub height: u32,
     pub audio: Vec<AudioStream>,
-    /// Legendas embutidas (todas, inclusive as de imagem).
+    /// Embedded subtitles (all of them, including image-based ones).
     pub subtitles: Vec<SubStream>,
 }
 
-/// Faixa de legenda dentro do arquivo.
+/// Subtitle track inside the file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubStream {
     pub codec: String,
@@ -91,7 +110,7 @@ pub struct SubStream {
 }
 
 impl SubStream {
-    /// Legenda em texto (dá para converter em falas); PGS e VobSub são imagens.
+    /// Text subtitle (can be converted to cues); PGS and VobSub are images.
     pub fn is_text(&self) -> bool {
         matches!(
             self.codec.as_str(),
@@ -127,7 +146,7 @@ struct FfFormat {
     duration: Option<String>,
 }
 
-/// Lê os codecs do vídeo em `url` (o servidor local).
+/// Reads the codecs of the video at `url` (the local server).
 pub async fn probe(ffprobe: &std::path::Path, url: &str) -> anyhow::Result<Probe> {
     let out = tokio::time::timeout(
         Duration::from_secs(90),
@@ -169,7 +188,7 @@ fn parse_probe(json: &[u8]) -> anyhow::Result<Probe> {
     }
     for s in raw.streams {
         match s.codec_type.as_deref() {
-            // A primeira faixa de vídeo que não é capa (attached_pic).
+            // The first video track that is not a cover (attached_pic).
             Some("video")
                 if p.video_codec.is_empty()
                     && s.disposition.get("attached_pic").copied().unwrap_or(0) == 0 =>
@@ -199,17 +218,17 @@ fn parse_probe(json: &[u8]) -> anyhow::Result<Probe> {
     Ok(p)
 }
 
-/// Áudio que o webview toca dentro de MP4.
+/// Audio the webview plays inside MP4.
 pub fn audio_ok(codec: &str) -> bool {
     matches!(codec, "aac" | "mp3")
 }
 
-/// Vídeo que o webview toca dentro de MP4: H.264 de 8 bits.
+/// Video the webview plays inside MP4: 8-bit H.264.
 fn video_ok(p: &Probe) -> bool {
     p.video_codec == "h264" && matches!(p.pix_fmt.as_str(), "yuv420p" | "yuvj420p" | "")
 }
 
-/// Escolhe como tocar, considerando a faixa de áudio `audio`.
+/// Chooses how to play, taking the `audio` track into account.
 pub fn decide(p: &Probe, file_name: &str, audio: usize) -> WebPlayMode {
     let ext = file_name
         .rsplit_once('.')
@@ -225,7 +244,7 @@ pub fn decide(p: &Probe, file_name: &str, audio: usize) -> WebPlayMode {
     }
 }
 
-/// Pedido de um trecho convertido.
+/// Request for a converted range.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StreamRequest {
     pub input_url: String,
@@ -253,9 +272,9 @@ pub fn ffmpeg_args(r: &StreamRequest) -> Vec<String> {
         a.extend(
             [
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
-                // No máximo 1080p, mantendo a proporção.
+                // At most 1080p, keeping the aspect ratio.
                 "-vf", "scale=w='min(1920,iw)':h=-2",
-                // Um quadro-chave a cada ~2 s: o fragmento chega rápido ao player.
+                // One keyframe every ~2 s: the fragment reaches the player quickly.
                 "-g", "48", "-keyint_min", "48", "-sc_threshold", "0",
             ]
             .map(String::from),
@@ -280,7 +299,7 @@ pub fn ffmpeg_args(r: &StreamRequest) -> Vec<String> {
     a
 }
 
-/// Abre o FFmpeg com a saída na stdout. O processo morre quando `Child` é solto.
+/// Starts FFmpeg with its output on stdout. The process dies when `Child` is dropped.
 pub fn spawn_ffmpeg(ffmpeg: &std::path::Path, r: &StreamRequest) -> anyhow::Result<Child> {
     command(ffmpeg)
         .args(ffmpeg_args(r))

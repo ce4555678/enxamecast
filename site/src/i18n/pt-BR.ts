@@ -1,0 +1,101 @@
+import type { Dict } from './en'
+
+export const ptBR: Dict = {
+  metaTitle: 'Enxamecast: assista enquanto o torrent chega',
+  metaDescription:
+    'Programa gratuito para Windows e Linux que abre um link magnet e toca o vídeo na própria janela, guardando só um pedaço na memória.',
+  skip: 'Ir para o conteúdo',
+  language: 'Idioma',
+  navHow: 'Como funciona',
+  navLibraries: 'Bibliotecas',
+  navDownload: 'Baixar',
+  source: 'Código-fonte',
+
+  heroTitle: 'Assista enquanto o torrent chega',
+  heroLead:
+    'O Enxamecast abre um link magnet, mostra os vídeos do torrent e toca o que você escolher na própria janela. Só um pedaço fica na memória, e o vídeo nunca é gravado no disco.',
+  downloadFor: (system) => `Baixar para ${system}`,
+  seeDownloads: 'Ver downloads',
+  otherDownloads: 'Outros sistemas e formatos',
+  heroFacts: 'Gratuito e de código aberto, para computadores de 64 bits.',
+
+  combTitle: 'O que fica na memória durante um filme',
+  combHint: 'Cada célula é cerca de 1 minuto de um filme de 1,5 GB. Arraste para pular.',
+  play: 'Tocar',
+  pause: 'Pausar',
+  position: 'Posição no filme',
+  minute: (n) => `Minuto ${n}`,
+  minuteOf: (n, total) => `Minuto ${n} de ${total}`,
+  buffer: 'Buffer',
+  inMemory: 'Na memória',
+  onDisk: 'Vídeo no disco',
+  legendMemory: 'Na memória',
+  legendGone: 'Já descartado',
+  legendAhead: 'Ainda não baixado',
+  refetch: 'Esse trecho já tinha saído da memória, então o app baixa de novo. Com um buffer maior isso acontece menos.',
+
+  howTitle: 'Do link ao filme',
+  steps: [
+    { title: 'Cole o magnet', text: 'O app busca primeiro só a lista de arquivos. Na próxima vez, o mesmo torrent abre na hora.' },
+    { title: 'Escolha o vídeo', text: 'Em uma série, o próximo episódio começa sozinho quando um termina.' },
+    { title: 'Assista', text: 'O trecho que você está vendo baixa primeiro. Se parar no meio, o app lembra onde você estava.' },
+  ],
+  homeAlt: 'Tela inicial do Enxamecast, com o campo para o link magnet e a lista de torrents abertos recentemente',
+
+  libTitle: 'Sua estante, num arquivo que dá para compartilhar',
+  libText:
+    'Junte vídeos em bibliotecas, com seus próprios títulos, notas e pôsteres. Exporte uma para um arquivo .enxamecast e quem receber abre a mesma estante no app.',
+  libNote: 'O app vem vazio. O exemplo mostra filmes abertos da Blender Foundation.',
+  libAlt: 'Uma biblioteca no Enxamecast com pôsteres de filmes abertos, como Sintel e Big Buck Bunny',
+
+  knowTitle: 'Bom saber antes',
+  know: [
+    { q: 'Preciso instalar mais alguma coisa?', a: 'Quase nunca. O FFmpeg, que o app usa para ler os vídeos, já vem nos instaladores do Windows e no AppImage, e o .deb instala o da distribuição. Só com o .rpm pode ser preciso instalar à parte, e o passo a passo está logo abaixo.' },
+    { q: 'Quais vídeos tocam?', a: 'MP4 com H.264 e AAC toca direto. O resto o FFmpeg converte na hora, em até 1080p, o que usa mais processador. Legendas de texto funcionam; as de imagem (PGS e VobSub) não aparecem.' },
+    { q: 'Eu envio dados para outras pessoas?', a: 'Sim, como em qualquer app de torrent: enquanto o vídeo toca, os trechos na memória também vão para quem está assistindo o mesmo. Dá para limitar ou desligar isso em Configurações.' },
+    { q: 'Já vem com filmes?', a: 'Não. O Enxamecast não tem catálogo nem busca e não indica conteúdo. Abra só o que você tem o direito de assistir.' },
+  ],
+
+  dlTitle: 'Baixe o Enxamecast',
+  dlVersion: (v) => `Versão ${v}`,
+  dlChoose: 'O que você usa?',
+  dlDetected: 'Já marcamos o sistema que você parece usar.',
+  dlUnsupported: 'Não há versão para este aparelho. O Enxamecast roda em computadores com Windows ou Linux.',
+  recommendedFor: (system) => `Recomendado para ${system}`,
+  download: 'Baixar',
+  thenDo: 'Depois de baixar',
+  altTitle: 'Outra opção',
+  copy: 'Copiar',
+  copied: 'Copiado',
+  allFiles: 'Todos os arquivos',
+  releaseNotes: 'Ver esta versão no GitHub',
+  systems: {
+    windows: { name: 'Windows', detail: '10 ou 11' },
+    debian: { name: 'Ubuntu, Mint, Debian', detail: 'e Pop!_OS' },
+    fedora: { name: 'Fedora, openSUSE', detail: 'e outros que usam .rpm' },
+    linux: { name: 'Outro Linux', detail: 'ou sem instalar' },
+  },
+  shortNames: { windows: 'Windows', debian: 'Linux', fedora: 'Linux', linux: 'Linux' },
+  files: {
+    exe: { name: 'Instalador (.exe)', why: 'O jeito mais simples de instalar no seu computador.' },
+    msi: { name: 'Pacote MSI (.msi)', why: 'Para equipes de TI que instalam em vários computadores.' },
+    deb: { name: 'Pacote .deb', why: 'Instala tudo de que o app precisa, inclusive o FFmpeg. Funciona no Ubuntu 22.04, Mint 21, Debian 12 ou mais novos.' },
+    rpm: { name: 'Pacote .rpm', why: 'Coloca o Enxamecast no menu de aplicativos pelo gerenciador de pacotes do sistema.' },
+    appimage: { name: 'AppImage', why: 'Roda sem instalar, em qualquer distribuição com glibc 2.34 ou mais nova. O arquivo é maior porque leva as bibliotecas junto.' },
+  },
+  guide: {
+    smartscreen: 'Abra o instalador. Se o Windows disser que protegeu o computador, escolha “Mais informações” e “Executar assim mesmo”: o aviso aparece porque o instalador não tem assinatura digital.',
+    menuWindows: 'Abra o Enxamecast pelo menu Iniciar.',
+    windowsUntested: 'A versão para Windows é nova e ainda não foi testada. Se algo falhar, conte no GitHub.',
+    aptInstall: 'Na pasta do arquivo, abra um terminal e rode:',
+    menu: 'Abra o Enxamecast pelo menu de aplicativos.',
+    rpmInstall: 'Na pasta do arquivo, abra um terminal e rode (no openSUSE, troque dnf por zypper):',
+    ffmpegCheck: 'Confira se o FFmpeg está instalado. Se o comando não for encontrado, instale pela sua distribuição.',
+    appimageRun: 'Na pasta do arquivo, abra um terminal, torne o arquivo executável e abra:',
+  },
+  reportIssue: 'Relatar um problema',
+
+  footNeutral: 'O Enxamecast é uma ferramenta neutra: não inclui, não hospeda e não indica nenhum conteúdo.',
+  terms: 'Termos de uso',
+  license: 'Licença MIT',
+}

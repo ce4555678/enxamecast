@@ -1,8 +1,8 @@
-//! Teste de ponta a ponta do player embutido: um MKV em HEVC + AC3 (que o
-//! webview não toca) sai do enxame local, passa pelo FFmpeg e vira MP4
-//! fragmentado H.264 + AAC, começando do meio do vídeo.
+//! End-to-end test of the built-in player: an HEVC + AC3 MKV (which the
+//! webview cannot play) leaves the local swarm, goes through FFmpeg and becomes
+//! fragmented H.264 + AAC MP4, starting from the middle of the video.
 //!
-//! Pula sozinho se o FFmpeg não estiver instalado.
+//! Skips itself if FFmpeg is not installed.
 
 use std::{net::SocketAddr, path::Path, process::Command, sync::Arc, time::Duration};
 
@@ -49,7 +49,7 @@ async fn start_seeder(dir: &Path) -> (Arc<Session>, bytes::Bytes, SocketAddr) {
     (session, created.as_bytes().unwrap(), addr)
 }
 
-/// GET HTTP/1.0 que devolve status e corpo.
+/// HTTP/1.0 GET that returns status and body.
 async fn http_get(url: &str) -> (u16, Vec<u8>) {
     let rest = url.strip_prefix("http://").unwrap();
     let (host, path) = rest.split_once('/').unwrap();
@@ -87,7 +87,7 @@ async fn hevc_mkv_becomes_h264_mp4_from_the_middle() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("Filme")).unwrap();
     let mkv = dir.path().join("Filme/Filme.Teste.2024.1080p.x265.mkv");
-    // 20 s de vídeo HEVC 10 bits + áudio AC3 5.1 + faixa AAC estéreo.
+    // 20 s of 10-bit HEVC video + AC3 5.1 audio + stereo AAC track.
     let ok = Command::new(&ffmpeg)
         .args(["-hide_banner", "-loglevel", "error", "-y",
             "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=20",
@@ -118,7 +118,7 @@ async fn hevc_mkv_becomes_h264_mp4_from_the_middle() {
     let file = info.files.iter().find(|f| f.is_video).unwrap().clone();
     let _t = engine.activate(&info, &torrent_bytes, vec![]).await.unwrap();
 
-    // 1) ffprobe pelo servidor local.
+    // 1) ffprobe through the local server.
     let direct = server.url(&info.info_hash, file.index, &file.name);
     let p = probe(&ffprobe, &direct).await.unwrap();
     assert_eq!(p.video_codec, "hevc");
@@ -127,7 +127,7 @@ async fn hevc_mkv_becomes_h264_mp4_from_the_middle() {
     assert_eq!(p.audio[0].title.as_deref(), Some("Dublado"));
     assert_eq!(decide(&p, &file.name, 0), WebPlayMode::Transcode);
 
-    // 2) A partir dos 8 s, com a faixa dublada (AC3 → AAC).
+    // 2) From 8 s on, with the dubbed track (AC3 → AAC).
     let url = format!(
         "{}?start=8&a=0&tv=1&ta=1",
         server.transcode_url(&info.info_hash, file.index)
@@ -144,12 +144,12 @@ async fn hevc_mkv_becomes_h264_mp4_from_the_middle() {
     let dur: f64 = j["format"]["duration"].as_str().unwrap().parse().unwrap();
     assert!((dur - 12.0).abs() < 1.0, "duração do trecho: {dur}");
 
-    // 3) Token errado não entrega nada.
+    // 3) A wrong token delivers nothing.
     let bad = url.replacen("/t/", "/t/x", 1);
     assert_eq!(http_get(&bad).await.0, 404);
 }
 
-/// Roda o FFmpeg de legenda e devolve as falas.
+/// Runs the subtitle FFmpeg and returns the cues.
 async fn cues_from(ffmpeg: &Path, args: &[String]) -> Vec<enxame_shared::SubtitleCue> {
     use tokio::io::AsyncBufReadExt;
     let mut child = subcues::spawn(ffmpeg, args).unwrap();
@@ -172,7 +172,7 @@ async fn subtitles_embedded_from_the_middle_and_external_cp1252() {
     };
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("Filme")).unwrap();
-    // Uma fala a cada 2 s, durante 30 s.
+    // One cue every 2 s, for 30 s.
     let mut srt = String::new();
     for i in 0..15 {
         let (a, b) = (i * 2, i * 2 + 1);
@@ -189,7 +189,7 @@ async fn subtitles_embedded_from_the_middle_and_external_cp1252() {
             "-c:s", "ass", "-metadata:s:s:0", "language=por"])
         .arg(&mkv)
         .status().unwrap().success());
-    // Legenda avulsa antiga, em Windows-1252 ("ação" = 61 e7 e3 6f).
+    // Old separate subtitle, in Windows-1252 ("ação" = 61 e7 e3 6f).
     std::fs::write(
         dir.path().join("Filme/Filme.pt-BR.srt"),
         b"1\r\n00:00:03,000 --> 00:00:04,000\r\na\xe7\xe3o\r\n",
@@ -213,13 +213,13 @@ async fn subtitles_embedded_from_the_middle_and_external_cp1252() {
     assert!(p.subtitles[0].is_text());
     assert_eq!(p.subtitles[0].language.as_deref(), Some("por"));
 
-    // Embutida, a partir dos 20 s: tempos absolutos, sem marcações.
+    // Embedded, from 20 s on: absolute times, no markup.
     let cues = cues_from(&ffmpeg, &subcues::embedded_args(&url, 0, 20.0)).await;
     assert!(!cues.is_empty());
     assert!(cues.iter().all(|c| c.start >= 18.0), "{cues:?}");
     assert!(cues.iter().any(|c| c.text == "Fala 10" && (c.start - 20.0).abs() < 0.01), "{cues:?}");
 
-    // Avulsa: o arquivo vem do torrent e o CP1252 é reconhecido.
+    // Separate: the file comes from the torrent and CP1252 is recognized.
     let track = info.subtitles_for(video.index).into_iter().next().expect("legenda avulsa");
     let session = enxame_core::subtitles::new_session_dir().unwrap();
     let path = enxame_core::subtitles::stage(&engine, &t, &track, &session).await.unwrap();

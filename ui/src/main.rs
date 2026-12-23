@@ -1,4 +1,4 @@
-//! Interface do Enxamecast, em Rust (Leptos) compilado para WebAssembly.
+//! Enxamecast's interface, in Rust (Leptos) compiled to WebAssembly.
 
 mod api;
 mod app;
@@ -11,8 +11,8 @@ mod views;
 use wasm_bindgen::{prelude::*, JsCast};
 
 fn main() {
-    // Panics e exceções vão para o console e para o log do app (o webview do Linux
-    // não mostra console, então sem isso um erro de tela some sem deixar rastro).
+    // Panics and exceptions go to the console and to the app's log (the Linux webview
+    // shows no console, so without this a screen error vanishes without a trace).
     std::panic::set_hook(Box::new(|info| {
         console_error_panic_hook::hook(info);
         api::ui_log(format!("panic: {info}"));

@@ -2,6 +2,7 @@ use leptos::{prelude::*, task::spawn_local};
 
 use crate::{
     api,
+    components::poster::{glyph, Glyph},
     format::human_bytes,
     state::{use_store, View},
 };
@@ -37,49 +38,54 @@ pub fn Home() -> impl IntoView {
 
     view! {
         <section class="page">
-            <header class="page-head">
+            <header class="home-hero">
                 <h1>{move || store.t().home_title}</h1>
-                <p class="muted">{move || store.t().home_lead}</p>
-            </header>
-            <form class="magnet-form" on:submit=move |ev| { ev.prevent_default(); open(); }>
-                <textarea
-                    rows="3"
-                    placeholder="magnet:?xt=urn:btih:…"
-                    spellcheck="false"
-                    prop:value=move || input.get()
-                    on:input=move |ev| input.set(event_target_value(&ev))
-                    on:keydown=move |ev| {
-                        if ev.key() == "Enter" && !ev.shift_key() {
-                            ev.prevent_default();
-                            open();
+                <p>{move || store.t().home_lead}</p>
+                <form class="magnet-form" on:submit=move |ev| { ev.prevent_default(); open(); }>
+                    <textarea
+                        rows="1"
+                        placeholder="magnet:?xt=urn:btih:…"
+                        aria-label="Magnet"
+                        spellcheck="false"
+                        prop:value=move || input.get()
+                        on:input=move |ev| input.set(event_target_value(&ev))
+                        on:keydown=move |ev| {
+                            if ev.key() == "Enter" && !ev.shift_key() {
+                                ev.prevent_default();
+                                open();
+                            }
                         }
-                    }
-                ></textarea>
-                <button class="btn primary" type="submit" disabled=move || loading.get()>
-                    {move || if loading.get() { store.t().searching } else { store.t().open }}
-                </button>
-            </form>
-            <Show when=move || loading.get()>
-                <p class="muted small searching">{move || store.t().searching_hint}</p>
-            </Show>
+                    ></textarea>
+                    <button class="btn primary" type="submit" disabled=move || loading.get()>
+                        {move || if loading.get() { store.t().searching } else { store.t().open }}
+                    </button>
+                </form>
+                <Show when=move || loading.get()>
+                    <p class="muted small searching" role="status">{move || store.t().searching_hint}</p>
+                </Show>
+            </header>
 
             <h2 class="section-title">{move || store.t().recent}</h2>
             <Show
                 when=move || !store.recent.get().is_empty()
-                fallback=move || view! { <p class="muted empty">{move || store.t().recent_empty}</p> }
+                fallback=move || view! { <p class="empty">{move || store.t().recent_empty}</p> }
             >
-                <ul class="cards">
+                <ul class="recent-list">
                     <For
                         each=move || store.recent.get()
                         key=|r| (r.info_hash.clone(), r.last_opened_at.clone())
                         children=move |r| {
                             let hash = r.info_hash.clone();
                             let hash2 = r.info_hash.clone();
+                            let (n, size) = (r.video_count, r.total_size);
                             view! {
-                                <li class="card">
-                                    <button class="card-main" on:click=move |_| store.navigate(View::Torrent(hash.clone()))>
-                                        <span class="card-title truncate">{r.name.clone()}</span>
-                                        <span class="muted small">{let (n, size) = (r.video_count, r.total_size); move || format!("{} · {}", (store.t().videos)(n), human_bytes(size))}</span>
+                                <li class="recent-item">
+                                    <button class="recent-open" on:click=move |_| store.navigate(View::Torrent(hash.clone()))>
+                                        <span class="recent-name truncate">{r.name.clone()}</span>
+                                        <span class="facts">
+                                            <span>{move || (store.t().videos)(n)}</span>
+                                            <span>{human_bytes(size)}</span>
+                                        </span>
                                     </button>
                                     <button
                                         class="icon-btn"
@@ -92,7 +98,7 @@ pub fn Home() -> impl IntoView {
                                                 store.reload_recent();
                                             });
                                         }
-                                    >"×"</button>
+                                    >{glyph(Glyph::Close)}</button>
                                 </li>
                             }
                         }
