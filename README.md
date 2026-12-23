@@ -122,12 +122,12 @@ The script downloads a fixed version from [BtbN/FFmpeg-Builds](https://github.co
 The `.deb` is built on Ubuntu 22.04, so it works on Ubuntu 22.04 or newer and derivatives (Pop!_OS 22.04 and 24.04, Linux Mint 21 and 22, Debian 12 and 13). It needs glibc 2.34 or newer.
 
 ```
-sudo apt install ./Enxamecast_0.1.1_amd64.deb
+sudo apt install ./Enxamecast_0.1.2_amd64.deb
 ```
 
 apt also installs WebKitGTK, FFmpeg and the `gstreamer1.0-libav` plugin. Enxamecast then appears in the applications menu. To remove it: `sudo apt remove enxamecast`.
 
-The `.AppImage` runs without installing (`chmod +x Enxamecast_0.1.1_amd64.AppImage` and open it) and carries its own FFmpeg. It still uses the system's GStreamer plugin for H.264 and AAC (`gstreamer1.0-libav`, or `gstreamer1-plugin-libav` on Fedora).
+The `.AppImage` runs without installing (`chmod +x Enxamecast_0.1.2_amd64.AppImage` and open it) and carries its own FFmpeg. It still uses the system's GStreamer plugin for H.264 and AAC (`gstreamer1.0-libav`, or `gstreamer1-plugin-libav` on Fedora).
 
 #### Windows installer
 
@@ -143,8 +143,8 @@ The installers are not digitally signed, so Windows shows the SmartScreen warnin
 1. Update the version in `Cargo.toml` (`[workspace.package]`) and in `src-tauri/tauri.conf.json`; the two must match. If the dependencies changed, run `python3 scripts/licencas.py`.
 2. Commit, create the tag and push:
    ```
-   git tag -a v0.1.1 -m "Enxamecast 0.1.1"
-   git push origin main v0.1.1
+   git tag -a v0.1.2 -m "Enxamecast 0.1.2"
+   git push origin main v0.1.2
    ```
 3. The workflow checks the version, builds on Windows and Linux and creates a draft under **Releases** with the installers. Test the files and click **Publish release**.
 
