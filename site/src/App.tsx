@@ -4,13 +4,9 @@ import { Downloads } from './components/Downloads'
 import { ADVICE, FALLBACK, REPO, detectSystem, fetchLatest } from './downloads'
 import { LANGS, LangContext, initialLang, saveLang, type Lang } from './i18n'
 
+/** A mesma arte do ícone do app (assets/icon.svg), que também é o favicon. */
 function Logo() {
-  return (
-    <svg className="logo" viewBox="0 0 64 64" aria-hidden="true">
-      <rect x="2" y="2" width="60" height="60" rx="14" />
-      <polygon points="25,20 25,44 45,32" />
-    </svg>
-  )
+  return <img className="logo" src={`${import.meta.env.BASE_URL}favicon.svg`} width={44} height={44} alt="" />
 }
 
 const shot = (name: string, lang: Lang) => `${import.meta.env.BASE_URL}telas/${name}-${lang}.webp`

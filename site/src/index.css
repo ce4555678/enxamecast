@@ -59,9 +59,7 @@ h3 { font-size: 1.7rem; font-weight: 700; }
 .hero { padding-bottom: clamp(32px, 5vw, 64px); }
 .top { display: flex; align-items: center; gap: 12px 28px; padding-block: 20px; }
 .brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 1.7rem; line-height: 1; text-decoration: none; }
-.logo { width: 34px; height: 34px; }
-.logo rect { fill: var(--ink); }
-.logo polygon { fill: var(--honey); }
+.logo { flex: none; width: 44px; height: 44px; }
 .top nav { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-left: auto; font-weight: 500; }
 .top nav a { text-decoration: none; padding: 6px 0; }
 .top nav a:hover { text-decoration: underline; }
