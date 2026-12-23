@@ -119,6 +119,7 @@ impl PeerState {
         }
     }
 
+    #[allow(dead_code)] // ENXAMECAST: no longer used.
     pub fn take_live_no_counters(self) -> Option<LivePeerState> {
         match self {
             PeerState::Live(l) => Some(l),

@@ -2,7 +2,7 @@
 //! session) serves a "video", and Enxamecast's engine plays it through the local
 //! HTTP server, with a small buffer to force eviction and reopening.
 
-use std::{net::SocketAddr, path::Path, sync::Arc, time::Duration};
+use std::{net::SocketAddr, num::NonZeroU32, path::Path, sync::Arc, time::Duration};
 
 use enxame_core::engine::{
     info_from_torrent_bytes, server::StreamServer, Engine, EngineConfig, Sharing,
@@ -383,4 +383,99 @@ async fn sharing_switch_controls_upload() {
     let st = engine.stats(&info.info_hash, file.index);
     assert!(st.sharing);
     assert!(st.uploaded_bytes >= video.len() as u64, "{st:?}");
+}
+
+/// Player with a full buffer (or paused): the seeds have nothing to send for a while.
+/// They must still be there when the player needs more, instead of being dropped as
+/// unresponsive and left waiting for an ever longer reconnection delay.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn download_resumes_after_the_buffer_stays_full() {
+    let dir = tempfile::tempdir().unwrap();
+    // Larger than what is downloaded ahead (32 MB) plus the socket buffers.
+    let video: Vec<u8> = video_bytes().repeat(6);
+    std::fs::create_dir_all(dir.path().join("Filme")).unwrap();
+    std::fs::write(dir.path().join("Filme/filme.mp4"), &video).unwrap();
+    let (_seeder, torrent_bytes, seeder_addr) = start_seeder(dir.path()).await;
+
+    let mut cfg = EngineConfig::new(dir.path().join("engine-work"), 256 * 1024 * 1024);
+    cfg.enable_dht = false;
+    cfg.enable_upnp = false;
+    cfg.listen_addr = "127.0.0.1:0".parse().unwrap();
+    cfg.initial_peers = vec![seeder_addr];
+    let engine = Engine::new(cfg).await.unwrap();
+    let info = info_from_torrent_bytes(&torrent_bytes, None).unwrap();
+    let file = info.files[0].clone();
+    let t = engine.activate(&info, &torrent_bytes, vec![]).await.unwrap();
+
+    let mut reader = engine.reader(t, file.index, 0, file.size);
+    let mut got = reader.next_chunk().await.unwrap().unwrap().to_vec();
+    tokio::time::sleep(Duration::from_secs(45)).await;
+    let st = engine.stats(&info.info_hash, file.index);
+    assert!(st.ready_ahead < file.size - got.len() as u64, "ainda falta baixar: {st:?}");
+
+    let rest = async {
+        while let Some(b) = reader.next_chunk().await.unwrap() {
+            got.extend_from_slice(&b);
+        }
+    };
+    let finished = tokio::time::timeout(Duration::from_secs(20), rest).await.is_ok();
+    let st = engine.stats(&info.info_hash, file.index);
+    assert!(finished, "o download não voltou depois da pausa: {st:?}");
+    assert!(got == video);
+}
+
+/// Two readers of the same video (player and subtitles, for example): when one of them makes
+/// the torrent reopen, the other, which was waiting for a piece, must follow to the new one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn waiting_reader_follows_a_reopened_torrent() {
+    let dir = tempfile::tempdir().unwrap();
+    let video = video_bytes();
+    std::fs::create_dir_all(dir.path().join("Filme")).unwrap();
+    std::fs::write(dir.path().join("Filme/filme.mp4"), &video).unwrap();
+    let (seeder, torrent_bytes, seeder_addr) = start_seeder(dir.path()).await;
+
+    let mut cfg = EngineConfig::new(dir.path().join("engine-work"), 3 * 1024 * 1024);
+    cfg.enable_dht = false;
+    cfg.enable_upnp = false;
+    cfg.listen_addr = "127.0.0.1:0".parse().unwrap();
+    cfg.initial_peers = vec![seeder_addr];
+    cfg.protect_ahead = 1024 * 1024;
+    cfg.protect_behind = 256 * 1024;
+    let engine = Engine::new(cfg).await.unwrap();
+    let info = info_from_torrent_bytes(&torrent_bytes, None).unwrap();
+    let file = info.files[0].clone();
+    // Slow enough for the end of the video not to arrive while the start is read.
+    seeder.ratelimits.set_upload_bps(NonZeroU32::new(2 * 1024 * 1024));
+    let t = engine.activate(&info, &torrent_bytes, vec![]).await.unwrap();
+
+    // With a 3 MB buffer, reading 5 MB pushes the start out of memory.
+    let mut first = engine.reader(t.clone(), file.index, 0, 5 * 1024 * 1024);
+    while first.next_chunk().await.unwrap().is_some() {}
+    drop(first);
+    seeder.ratelimits.set_upload_bps(NonZeroU32::new(32 * 1024));
+
+    let start = file.size - 100_000;
+    let mut waiting = engine.reader(t.clone(), file.index, start, file.size);
+    let waiting = tokio::spawn(async move {
+        let mut got = Vec::new();
+        while let Some(b) = waiting.next_chunk().await.unwrap() {
+            got.extend_from_slice(&b);
+        }
+        got
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!waiting.is_finished(), "o leitor do fim ainda espera");
+
+    let mut back = engine.reader(t.clone(), file.index, 0, 1000);
+    let reopen = tokio::spawn(async move { back.next_chunk().await.unwrap().unwrap() });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(engine.stats(&info.info_hash, file.index).refetches >= 1, "houve reabertura");
+    seeder.ratelimits.set_upload_bps(None);
+
+    let got = tokio::time::timeout(Duration::from_secs(30), waiting)
+        .await
+        .expect("o leitor que esperava ficou preso no torrent antigo")
+        .unwrap();
+    assert!(got == video[start as usize..]);
+    assert!(reopen.await.unwrap() == video[..1000]);
 }

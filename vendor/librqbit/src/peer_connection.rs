@@ -55,7 +55,25 @@ pub trait PeerConnectionHandler {
     fn client_name_and_version(&self) -> &str {
         crate::client_name_and_version()
     }
+    /// ENXAMECAST: what the peer's silence means right now.
+    fn peer_silence(&self) -> PeerSilence {
+        PeerSilence::Unexpected
+    }
 }
+
+/// ENXAMECAST: see [`PeerConnectionHandler::peer_silence`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeerSilence {
+    /// The peer should be sending something: the read timeout applies.
+    Unexpected,
+    /// The peer owes us data we requested.
+    OwesData,
+    /// We requested nothing, so a healthy peer only sends keep-alives.
+    Idle,
+}
+
+/// ENXAMECAST: peers send keep-alives every 2 minutes; beyond this an idle peer is gone.
+const MAX_IDLE_SILENCE: Duration = Duration::from_secs(180);
 
 #[derive(Debug)]
 pub enum WriterRequest {
@@ -476,8 +494,30 @@ impl<H: PeerConnectionHandler> PeerConnection<H> {
         };
 
         let reader = async move {
+            // ENXAMECAST: a timeout only drops the peer if it owed us data during the whole
+            // interval, or if it has been silent for longer than the keep-alive interval.
+            let mut last_message = std::time::Instant::now();
+            let mut owed_data = false;
             loop {
-                let message = read_buf.read_message(&mut read, rwtimeout).await?;
+                // On a timeout nothing is lost: what was partially read stays in read_buf.
+                let message = match read_buf.read_message(&mut read, rwtimeout).await {
+                    Ok(message) => message,
+                    Err(e @ Error::Timeout(_)) => {
+                        let owes_data = match self.handler.peer_silence() {
+                            PeerSilence::Unexpected => return Err(e),
+                            PeerSilence::OwesData => true,
+                            PeerSilence::Idle => false,
+                        };
+                        if (owed_data && owes_data) || last_message.elapsed() >= MAX_IDLE_SILENCE {
+                            return Err(e);
+                        }
+                        owed_data = owes_data;
+                        continue;
+                    }
+                    Err(e) => return Err(e),
+                };
+                last_message = std::time::Instant::now();
+                owed_data = false;
                 trace!("received: {:?}", &message);
 
                 tokio::task::yield_now().await;

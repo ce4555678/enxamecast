@@ -89,7 +89,8 @@ use crate::{
     file_ops::FileOps,
     limits::Limits,
     peer_connection::{
-        PeerConnection, PeerConnectionHandler, PeerConnectionOptions, WriterRequest,
+        PeerConnection, PeerConnectionHandler, PeerConnectionOptions, PeerSilence,
+        WriterRequest,
     },
     piece_tracker::{AcquireRequest, AcquireResult, PieceTracker},
     session::CheckedIncomingConnection,
@@ -903,16 +904,14 @@ impl TorrentStateLive {
     }
 
     fn disconnect_all_peers_that_have_full_torrent(&self) {
-        for mut pe in self.peers.states.iter_mut() {
+        for pe in self.peers.states.iter() {
             if let PeerState::Live(l) = pe.value().get_state()
                 && l.has_full_torrent(self.lengths.total_pieces() as usize)
             {
-                let prev = pe.value_mut().set_not_needed(&self.peers);
-                let _ = prev
-                    .take_live_no_counters()
-                    .unwrap()
-                    .tx
-                    .send(WriterRequest::Disconnect(Ok(())));
+                // ENXAMECAST: the state only changes in on_peer_died, when the connection is
+                // really over. Changing it here let a new stream reconnect the peer while the
+                // old connection was still closing, and its end then discarded the new one.
+                let _ = l.tx.send(WriterRequest::Disconnect(Ok(())));
             }
         }
     }
@@ -1013,6 +1012,10 @@ impl TorrentStateLive {
 }
 
 const DEFAULT_PEER_REQUEST_WINDOW: usize = 128;
+
+// ENXAMECAST: longest wait before reconnecting to a peer that already worked. The original
+// backoff grows up to 1 hour, so a short network failure would leave the video without sources.
+const USEFUL_PEER_MAX_BACKOFF: Duration = Duration::from_secs(30);
 
 struct PeerFlowControl {
     i_am_choked: bool,
@@ -1268,6 +1271,19 @@ impl PeerConnectionHandler for &'_ PeerHandler {
     fn client_name_and_version(&self) -> &str {
         &self.client_name_and_version
     }
+
+    // ENXAMECAST: with the stream's look-ahead full we request nothing, and unchoked seeders are
+    // rightly silent. Peers that choke us keep the short timeout, to make room for others.
+    fn peer_silence(&self) -> PeerSilence {
+        if self.is_choked() {
+            return PeerSilence::Unexpected;
+        }
+        match self.requested_inflight_count() {
+            Some(0) => PeerSilence::Idle,
+            Some(_) => PeerSilence::OwesData,
+            None => PeerSilence::Unexpected,
+        }
+    }
 }
 
 impl PeerHandler {
@@ -1287,6 +1303,9 @@ impl PeerHandler {
             }
         };
         let prev = pe.value_mut().take_state(peers);
+        // ENXAMECAST: see USEFUL_PEER_MAX_BACKOFF.
+        let was_useful = matches!(prev, PeerState::Live(_))
+            || self.counters.fetched_bytes.load(Ordering::Relaxed) > 0;
 
         match prev {
             PeerState::Connecting(_) => {}
@@ -1338,10 +1357,20 @@ impl PeerHandler {
         };
 
         let _error = match error {
-            Some(e) => e,
-            None => {
-                trace!("peer died without errors, not re-queueing");
+            Some(e) if !matches!(e, Error::Disconnect) => e,
+            // ENXAMECAST: we disconnected it ourselves, as there was nothing to download. If a
+            // stream was opened in the meantime, it already looked for idle peers and missed
+            // this one, so the peer goes back to the queue here.
+            _ => {
                 pe.value_mut().set_state(PeerState::NotNeeded, peers);
+                if !self.state.is_finished_and_no_active_streams()
+                    && let Some(addr) = pe.value_mut().reconnect_not_needed_peer(peers)
+                {
+                    trace!("peer is needed again, re-queueing");
+                    let _ = self.state.peer_queue_tx.send(addr);
+                } else {
+                    trace!("peer died without errors, not re-queueing");
+                }
                 return Ok(());
             }
         };
@@ -1365,7 +1394,12 @@ impl PeerHandler {
             return Ok(());
         }
 
-        let backoff = pe.value_mut().stats.backoff.next();
+        let mut backoff = pe.value_mut().stats.backoff.next();
+        if was_useful {
+            backoff = Some(
+                backoff.map_or(USEFUL_PEER_MAX_BACKOFF, |d| d.min(USEFUL_PEER_MAX_BACKOFF)),
+            );
+        }
 
         // Prevent deadlocks.
         drop(pe);
