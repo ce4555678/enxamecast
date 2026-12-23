@@ -1,8 +1,8 @@
-//! Motor de torrent do Enxamecast.
+//! Enxamecast's torrent engine.
 //!
-//! Cada vídeo aberto vira um "torrent ativo" no librqbit, sem nenhum arquivo
-//! selecionado para download: só os pedaços que o player pede (via
-//! [`FileReader`]) são baixados, e eles ficam só em memória ([`memory`]).
+//! Each open video becomes an "active torrent" in librqbit, with no files
+//! selected for download: only the pieces the player requests (through
+//! [`FileReader`]) are downloaded, and they stay in memory only ([`memory`]).
 
 pub mod memory;
 pub mod server;
@@ -33,14 +33,14 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use crate::magnet::ParsedMagnet;
 use memory::{BufferShared, MemoryStorageFactory, PIECE_EVICTED};
 
-/// Tempo máximo esperando os metadados de um magnet.
+/// Maximum time to wait for a magnet's metadata.
 pub const METADATA_TIMEOUT: Duration = Duration::from_secs(120);
-/// Um torrent sem nenhum leitor por esse tempo é fechado (libera memória e conexões).
+/// A torrent with no readers for this long is closed (frees memory and connections).
 pub const IDLE_RELEASE_AFTER: Duration = Duration::from_secs(90);
 const READ_CHUNK: usize = 256 * 1024;
 const MAX_REFETCH_PER_READER: u32 = 4;
 
-/// Metadados resolvidos de um magnet.
+/// Metadata resolved from a magnet.
 pub struct Resolved {
     pub info: TorrentInfo,
     pub torrent_bytes: Vec<u8>,
@@ -57,7 +57,7 @@ pub struct ActiveTorrent {
     torrent_bytes: Bytes,
     trackers: Vec<String>,
     generation: tokio::sync::Mutex<Option<Generation>>,
-    /// Cópia leve da geração atual para leituras rápidas (estatísticas).
+    /// Lightweight copy of the current generation for quick reads (statistics).
     current: RwLock<
         Option<(
             Arc<ManagedTorrent>,
@@ -68,21 +68,21 @@ pub struct ActiveTorrent {
     >,
     readers: Arc<Mutex<HashMap<u64, u64>>>,
     next_reader: AtomicU64,
-    /// Última posição lida (offset absoluto), para as estatísticas quando ninguém está lendo.
+    /// Last position read (absolute offset), for the statistics when nobody is reading.
     last_pos: AtomicU64,
     refetches: AtomicU32,
-    /// Bytes enviados pelas gerações anteriores (cada reabertura zera o contador do librqbit).
+    /// Bytes sent by previous generations (each reopening resets librqbit's counter).
     uploaded_before: AtomicU64,
     last_used: Mutex<Instant>,
     piece_length: u64,
 }
 
-/// Se o app envia dados para outros peers enquanto o vídeo toca, e com que limite.
+/// Whether the app sends data to other peers while the video plays, and with what limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sharing {
     pub enabled: bool,
-    /// Bytes por segundo; `None` = sem limite. Precisa ser pelo menos 16 KiB/s
-    /// (o tamanho de um bloco), senão o limitador do librqbit falha.
+    /// Bytes per second; `None` = no limit. Must be at least 16 KiB/s
+    /// (the size of one block), otherwise librqbit's limiter fails.
     pub upload_limit_bps: Option<u32>,
 }
 
@@ -104,16 +104,16 @@ impl Sharing {
     }
 }
 
-/// Configuração do motor.
+/// Engine configuration.
 #[derive(Clone)]
 pub struct EngineConfig {
-    /// Pasta exigida pelo librqbit (nada de vídeo é gravado nela).
+    /// Folder required by librqbit (no video data is written to it).
     pub work_dir: PathBuf,
     pub buffer_limit_bytes: u64,
     pub enable_dht: bool,
     pub enable_upnp: bool,
     pub listen_addr: std::net::SocketAddr,
-    /// Peers para tentar logo de cara (usado nos testes com seeder local).
+    /// Peers to try right away (used in tests with a local seeder).
     pub initial_peers: Vec<std::net::SocketAddr>,
     pub protect_ahead: u64,
     pub protect_behind: u64,
@@ -141,16 +141,16 @@ pub struct Engine {
     config: EngineConfig,
     active: Mutex<HashMap<String, Arc<ActiveTorrent>>>,
     buffer_limit: AtomicU64,
-    /// Limita a reabertura: só uma por torrent ao mesmo tempo.
+    /// Limits reopening: only one at a time per torrent.
     open_lock: tokio::sync::Mutex<()>,
 }
 
 impl Engine {
-    /// Cria a sessão do librqbit. `work_dir` é exigido pelo librqbit, mas nada é gravado lá
-    /// porque todo torrent usa o armazenamento em memória.
+    /// Creates the librqbit session. `work_dir` is required by librqbit, but nothing is written
+    /// there because every torrent uses the in-memory storage.
     pub async fn new(config: EngineConfig) -> anyhow::Result<Arc<Self>> {
         std::fs::create_dir_all(&config.work_dir).ok();
-        // Alguns computadores não têm IPv6: se falhar, tenta de novo só com IPv4.
+        // Some computers have no IPv6: if it fails, try again with IPv4 only.
         let session = match Self::make_session(&config, false).await {
             Ok(s) => s,
             Err(e) => {
@@ -168,7 +168,7 @@ impl Engine {
             config,
             open_lock: tokio::sync::Mutex::new(()),
         });
-        // Fecha torrents parados para devolver a memória.
+        // Closes idle torrents to give the memory back.
         let weak = Arc::downgrade(&engine);
         tokio::spawn(async move {
             loop {
@@ -219,14 +219,14 @@ impl Engine {
         .await
     }
 
-    /// Liga, desliga ou limita o envio para outros peers. Vale na hora, inclusive para o
-    /// vídeo que está tocando, sem reabrir o torrent.
+    /// Turns sending to other peers on or off, or limits it. Takes effect immediately, even for
+    /// the video that is playing, without reopening the torrent.
     pub fn set_sharing(&self, sharing: Sharing) {
         self.session.set_upload_paused(!sharing.enabled);
         self.session.ratelimits.set_upload_bps(sharing.limit());
     }
 
-    /// Endereço onde o BitTorrent escuta conexões de outros peers.
+    /// Address where BitTorrent listens for connections from other peers.
     pub fn listen_addr(&self) -> Option<std::net::SocketAddr> {
         self.session.listen_addr()
     }
@@ -247,7 +247,7 @@ impl Engine {
         }
     }
 
-    /// Busca os metadados de um magnet (lista de arquivos) sem baixar nada do vídeo.
+    /// Fetches a magnet's metadata (file list) without downloading any of the video.
     pub async fn resolve(&self, magnet: &ParsedMagnet) -> anyhow::Result<Resolved> {
         let add = self.session.add_torrent(
             AddTorrent::from_url(magnet.magnet.clone()),
@@ -286,7 +286,7 @@ impl Engine {
         })
     }
 
-    /// Garante que o torrent está ativo (com o buffer em memória) e devolve ele.
+    /// Ensures the torrent is active (with the in-memory buffer) and returns it.
     pub async fn activate(
         &self,
         info: &TorrentInfo,
@@ -328,7 +328,7 @@ impl Engine {
         self.active.lock().get(info_hash).cloned()
     }
 
-    /// (Re)adiciona o torrent no librqbit com um buffer novo e vazio.
+    /// (Re)adds the torrent to librqbit with a new, empty buffer.
     async fn start_generation(&self, t: &Arc<ActiveTorrent>, number: u64) -> anyhow::Result<()> {
         let mut slot = t.generation.lock().await;
         if let Some(old) = slot.take() {
@@ -352,7 +352,7 @@ impl Engine {
             .add_torrent(
                 AddTorrent::from_bytes(t.torrent_bytes.clone()),
                 Some(AddTorrentOptions {
-                    // Nenhum arquivo selecionado: só baixa o que o player ler.
+                    // No files selected: downloads only what the player reads.
                     only_files: Some(Vec::new()),
                     overwrite: true,
                     storage_factory: Some(librqbit::storage::StorageFactoryExt::boxed(factory)),
@@ -374,18 +374,18 @@ impl Engine {
         Ok(())
     }
 
-    /// Reabre o torrent quando um trecho já descartado do buffer é pedido de novo.
+    /// Reopens the torrent when a range already discarded from the buffer is requested again.
     async fn refetch(&self, t: &Arc<ActiveTorrent>, seen_generation: u64) -> anyhow::Result<()> {
         let current = t.generation.lock().await.as_ref().map(|g| g.number);
         if current != Some(seen_generation) {
-            return Ok(()); // outro leitor já reabriu
+            return Ok(()); // another reader already reopened it
         }
         tracing::info!(info_hash = %t.info_hash, "trecho fora do buffer: reabrindo o torrent");
         t.refetches.fetch_add(1, Ordering::Relaxed);
         self.start_generation(t, seen_generation + 1).await
     }
 
-    /// Abre um leitor do arquivo a partir de `start`, lendo até `end` (exclusivo).
+    /// Opens a reader for the file from `start`, reading up to `end` (exclusive).
     pub fn reader(
         self: &Arc<Self>,
         t: Arc<ActiveTorrent>,
@@ -433,8 +433,8 @@ impl Engine {
             sharing: !self.session.is_upload_paused(),
             ..Default::default()
         };
-        // As estatísticas do librqbit são serializáveis; pegamos os campos pelo JSON
-        // para não depender de tipos internos que mudam entre versões.
+        // librqbit's statistics are serializable; we take the fields through JSON
+        // to avoid depending on internal types that change between versions.
         let stats = serde_json::to_value(handle.stats()).unwrap_or_default();
         s.uploaded_bytes = t.uploaded_before.load(Ordering::Relaxed)
             + stats
@@ -471,7 +471,7 @@ impl Engine {
                 .and_then(|v| v.as_u64())
                 .unwrap_or(0) as usize;
         }
-        // Quanto já está pronto, contínuo, a partir do leitor mais adiantado deste arquivo.
+        // How much is ready, contiguously, from this file's furthest-ahead reader.
         let file_offset = t.file_offset(file_index);
         let file_end = file_offset + t.file_size(file_index);
         let pos = t
@@ -500,7 +500,7 @@ impl Engine {
         s
     }
 
-    /// Fecha um torrent ativo e libera a memória dele.
+    /// Closes an active torrent and frees its memory.
     pub async fn release(&self, info_hash: &str) {
         let t = self.active.lock().remove(info_hash);
         if let Some(t) = t {
@@ -545,7 +545,7 @@ impl ActiveTorrent {
         *self.last_used.lock() = Instant::now();
     }
 
-    /// Mantém o torrent vivo (por exemplo, enquanto a tela do player está aberta).
+    /// Keeps the torrent alive (for example, while the player screen is open).
     pub fn keep_alive(&self) {
         self.touch();
     }
@@ -564,11 +564,11 @@ impl ActiveTorrent {
     }
 }
 
-/// O stream de arquivo do librqbit (lê e pula para outra posição).
+/// librqbit's file stream (reads and seeks to another position).
 trait ReadSeek: tokio::io::AsyncRead + tokio::io::AsyncSeek + Send {}
 impl<T: tokio::io::AsyncRead + tokio::io::AsyncSeek + Send> ReadSeek for T {}
 
-/// Lê um trecho de um arquivo do torrent, reabrindo o torrent se o trecho já saiu do buffer.
+/// Reads a range of a torrent file, reopening the torrent if the range has left the buffer.
 pub struct FileReader {
     engine: Arc<Engine>,
     torrent: Arc<ActiveTorrent>,
@@ -582,7 +582,7 @@ pub struct FileReader {
 }
 
 impl FileReader {
-    /// Próximo pedaço de bytes, ou `None` no fim do trecho.
+    /// Next chunk of bytes, or `None` at the end of the range.
     pub async fn next_chunk(&mut self) -> anyhow::Result<Option<Bytes>> {
         loop {
             if self.pos >= self.end {
@@ -643,7 +643,7 @@ impl Drop for FileReader {
     }
 }
 
-/// Monta o [`TorrentInfo`] a partir de um arquivo .torrent.
+/// Builds the [`TorrentInfo`] from a .torrent file.
 pub fn info_from_torrent_bytes(bytes: &[u8], magnet: Option<&str>) -> anyhow::Result<TorrentInfo> {
     let t = librqbit::torrent_from_bytes(bytes).with_context(|| tr!("Arquivo .torrent inválido.", "Invalid .torrent file.", "Archivo .torrent no válido."))?;
     let hash = t.info_hash.as_string();
@@ -659,7 +659,7 @@ pub fn info_from_torrent_bytes(bytes: &[u8], magnet: Option<&str>) -> anyhow::Re
     torrent_info_from(&hash, &magnet, None, &info)
 }
 
-/// Monta o [`TorrentInfo`] a partir dos metadados do librqbit.
+/// Builds the [`TorrentInfo`] from librqbit's metadata.
 fn torrent_info_from<B: AsRef<[u8]>>(
     info_hash: &str,
     magnet: &str,

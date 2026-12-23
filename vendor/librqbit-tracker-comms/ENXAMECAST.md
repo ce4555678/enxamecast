@@ -1,5 +1,5 @@
-# Cópia ajustada do librqbit-tracker-comms 9.1.0
+# Patched copy of librqbit-tracker-comms 9.1.0
 
-Cópia do crate [librqbit-tracker-comms](https://crates.io/crates/librqbit-tracker-comms) 9.1.0 (rqbit, licença Apache-2.0, https://github.com/ikatson/rqbit), usada pelo `[patch.crates-io]` do `Cargo.toml` da raiz.
+Copy of the [librqbit-tracker-comms](https://crates.io/crates/librqbit-tracker-comms) 9.1.0 crate (rqbit, Apache-2.0 license, https://github.com/ikatson/rqbit), used by the `[patch.crates-io]` section of the root `Cargo.toml`.
 
-Única mudança: em `src/tracker_comms_udp.rs`, o cliente UDP de trackers tenta abrir o socket em `[::]:0` e, se o sistema não tiver IPv6, abre em `0.0.0.0:0`. Sem isso o Enxamecast não abria em computadores com o IPv6 desligado. Dá para apagar esta pasta quando o librqbit trouxer essa correção.
+Only change: in `src/tracker_comms_udp.rs`, the UDP tracker client tries to open the socket on `[::]:0` and, if the system has no IPv6, opens it on `0.0.0.0:0`. Without this, Enxamecast would not open on computers with IPv6 disabled. This folder can be deleted once librqbit ships this fix.

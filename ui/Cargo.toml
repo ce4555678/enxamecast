@@ -1,6 +1,6 @@
 [package]
 name = "enxamecast-ui"
-description = "Interface do Enxamecast em Leptos (WebAssembly)"
+description = "Enxamecast's interface in Leptos (WebAssembly)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

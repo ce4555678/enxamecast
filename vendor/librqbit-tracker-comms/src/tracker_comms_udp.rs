@@ -269,8 +269,8 @@ impl UdpTrackerClient {
         cancel_token: CancellationToken,
         bind_device: Option<&BindDevice>,
     ) -> anyhow::Result<Self> {
-        // Enxamecast: em computadores sem IPv6 (IPv6 desligado no kernel ou
-        // containers) o socket [::]:0 falha; nesse caso usa só IPv4.
+        // Enxamecast: on computers without IPv6 (IPv6 disabled in the kernel or
+        // containers) the [::]:0 socket fails; in that case use IPv4 only.
         let bind = |addr: SocketAddr| {
             UdpSocket::bind_udp(
                 addr,

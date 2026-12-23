@@ -1,4 +1,7 @@
 pub mod add_to_library;
+pub mod categories;
+pub mod dialog;
+pub mod poster;
 pub mod lang_select;
 pub mod seed_health;
 pub mod sidebar;

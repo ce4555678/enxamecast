@@ -1,4 +1,4 @@
-//! App Tauri do Enxamecast: liga a interface (Leptos) ao motor (`enxame-core`).
+//! Enxamecast's Tauri app: connects the interface (Leptos) to the engine (`enxame-core`).
 
 mod commands;
 
@@ -17,7 +17,7 @@ pub struct AppState {
     pub db_path: std::path::PathBuf,
 }
 
-/// Converte as configurações salvas na opção de compartilhamento do motor.
+/// Converts the saved settings into the engine's sharing option.
 pub(crate) fn sharing_from(s: &enxame_shared::Settings) -> enxame_core::engine::Sharing {
     enxame_core::engine::Sharing {
         enabled: s.share_while_watching,
@@ -37,14 +37,14 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            // Legendas temporárias que sobraram de uma execução anterior.
+            // Temporary subtitles left over from a previous run.
             enxame_core::subtitles::clean_temp_root();
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let db_path = data_dir.join("enxamecast.sqlite");
             let db = Arc::new(Db::open(&db_path)?);
-            // Antes de a janela abrir, para as capas já aparecerem. O limite evita segurar a
-            // abertura: o que faltar fica para a próxima vez.
+            // Before the window opens, so the covers already show up. The limit avoids holding up
+            // startup: whatever is left waits for next time.
             tauri::async_runtime::block_on(async {
                 let convert = enxame_core::artwork::convert_old_images(&db);
                 match tokio::time::timeout(std::time::Duration::from_secs(15), convert).await {
@@ -55,12 +55,12 @@ pub fn run() {
                 }
             });
             let settings = db.settings()?;
-            // O librqbit pede uma pasta, mas o vídeo nunca é gravado nela (fica só na memória).
+            // librqbit asks for a folder, but the video is never written to it (it stays in memory only).
             let work_dir = app.path().app_cache_dir()?.join("torrent");
             let (engine, server) = tauri::async_runtime::block_on(async move {
                 let mut config = EngineConfig::new(work_dir, settings.buffer_mb * 1024 * 1024);
                 config.sharing = sharing_from(&settings);
-                // Só para testes com um seeder local (veja o README).
+                // Only for testing with a local seeder (see the README).
                 config.initial_peers = std::env::var("ENXAMECAST_EXTRA_PEERS")
                     .unwrap_or_default()
                     .split(',')
@@ -101,6 +101,14 @@ pub fn run() {
             commands::create_library,
             commands::update_library,
             commands::delete_library,
+            commands::pick_library_cover,
+            commands::remove_library_cover,
+            commands::library_cover,
+            commands::list_categories,
+            commands::create_category,
+            commands::update_category,
+            commands::delete_category,
+            commands::set_media_categories,
             commands::library_items,
             commands::add_to_library,
             commands::update_library_item,
@@ -119,7 +127,7 @@ pub fn run() {
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
-            // Fecha os torrents: a memória do buffer é liberada aqui.
+            // Closes the torrents: the buffer memory is freed here.
             let state = handle.state::<AppState>();
             tauri::async_runtime::block_on(async {
                 state.engine.shutdown().await;

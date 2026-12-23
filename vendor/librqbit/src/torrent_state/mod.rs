@@ -120,12 +120,12 @@ pub(crate) struct ManagedTorrentOptions {
     pub peer_limit: Option<usize>,
     #[cfg(feature = "disable-upload")]
     pub _disable_upload: bool,
-    // ENXAMECAST: chave de upload da sessão, que pode mudar com os torrents abertos.
+    // ENXAMECAST: the session's upload switch, which can change while torrents are open.
     pub upload_paused: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl ManagedTorrentOptions {
-    // ENXAMECAST: lê também a chave dinâmica da sessão.
+    // ENXAMECAST: also reads the session's dynamic switch.
     #[cfg(feature = "disable-upload")]
     pub fn disable_upload(&self) -> bool {
         self._disable_upload || self.upload_paused.load(std::sync::atomic::Ordering::Relaxed)

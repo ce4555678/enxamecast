@@ -1,6 +1,6 @@
 [package]
 name = "enxamecast"
-description = "Enxamecast: vídeos por torrent sob demanda, com player próprio"
+description = "Enxamecast: on-demand torrent videos, with a built-in player"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

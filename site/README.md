@@ -16,3 +16,7 @@ npm run lint
 - **Telas:** `public/telas/`, capturas da interface real em cada idioma, com dados de exemplo.
 
 O build usa caminhos relativos, então `dist/` funciona na raiz de um domínio ou numa subpasta (GitHub Pages).
+
+## Publicação
+
+O workflow `.github/workflows/site.yml` publica no GitHub Pages quando uma mudança em `site/` chega à `main`. Antes da primeira vez, escolha **GitHub Actions** em Settings > Pages > Source.

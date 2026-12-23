@@ -1,7 +1,7 @@
-//! Baixa as legendas de um vídeo e grava numa pasta temporária, para o FFmpeg ler.
+//! Downloads a video's subtitles and writes them to a temporary folder, for FFmpeg to read.
 //!
-//! Legendas têm poucos KB: são lidas inteiras pelo mesmo leitor do vídeo
-//! (só os pedaços delas são baixados) e apagadas depois de convertidas.
+//! Subtitles are only a few KB: they are read whole by the same reader as the video
+//! (only their pieces are downloaded) and deleted once converted.
 
 use std::{
     path::{Path, PathBuf},
@@ -14,17 +14,17 @@ use rand::{distr::Alphanumeric, Rng};
 
 use crate::engine::{ActiveTorrent, Engine};
 
-/// Pasta-mãe das legendas temporárias.
+/// Parent folder of the temporary subtitles.
 pub fn temp_root() -> PathBuf {
     std::env::temp_dir().join("enxamecast-subs")
 }
 
-/// Apaga legendas que sobraram de execuções anteriores.
+/// Deletes subtitles left over from previous runs.
 pub fn clean_temp_root() {
     let _ = std::fs::remove_dir_all(temp_root());
 }
 
-/// Cria uma pasta nova para as legendas de uma sessão.
+/// Creates a new folder for a session's subtitles.
 pub fn new_session_dir() -> anyhow::Result<PathBuf> {
     let id: String = rand::rng()
         .sample_iter(&Alphanumeric)
@@ -36,7 +36,7 @@ pub fn new_session_dir() -> anyhow::Result<PathBuf> {
     Ok(dir)
 }
 
-/// Nome de arquivo seguro: o nome vem do torrent e não é confiável.
+/// Safe file name: the name comes from the torrent and is not trusted.
 pub fn safe_file_name(name: &str) -> String {
     let mut out: String = name
         .chars()
@@ -76,11 +76,11 @@ async fn read_whole(
     Ok(data)
 }
 
-/// Baixa uma legenda (e o `.sub` que acompanha um `.idx`) para uma subpasta própria
-/// de `session_dir`. Devolve o caminho do arquivo principal.
+/// Downloads a subtitle (and the `.sub` that goes with an `.idx`) to its own subfolder
+/// of `session_dir`. Returns the path of the main file.
 ///
-/// Usa `create_dir` (não `_all`): se a sessão já terminou e a pasta foi apagada, falha
-/// em vez de deixar arquivos para trás.
+/// Uses `create_dir` (not `_all`): if the session has ended and the folder was deleted, it
+/// fails instead of leaving files behind.
 pub async fn stage(
     engine: &Arc<Engine>,
     torrent: &Arc<ActiveTorrent>,
@@ -101,7 +101,7 @@ pub async fn stage(
     let data = read_whole(engine, torrent, file).await?;
     std::fs::write(&main, data)?;
     if let Some(pair) = torrent.info.vobsub_pair(file) {
-        // Os leitores de VobSub acham o .sub pelo mesmo nome do .idx, na mesma pasta.
+        // VobSub readers find the .sub by having the same name as the .idx, in the same folder.
         let stem = main
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())

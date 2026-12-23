@@ -1,7 +1,7 @@
-//! Testa o motor sem a interface: abre um magnet, mostra os vídeos e lê o
-//! começo do primeiro (ou do escolhido) pelo servidor local, como o player faria.
+//! Tests the engine without the interface: opens a magnet, lists the videos and reads the
+//! start of the first one (or the chosen one) through the local server, as the player would.
 //!
-//!   cargo run -p enxame-core --example tocar -- "magnet:?xt=..." [índice] [MB]
+//!   cargo run -p enxame-core --example tocar -- "magnet:?xt=..." [index] [MB]
 
 use std::{
     sync::Arc,
@@ -74,9 +74,9 @@ async fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Pede os primeiros `want` bytes ao servidor local, como o player faz (HTTP com
-/// `Range`), e confere a resposta: status, tamanho, tempo até o primeiro byte
-/// e se o começo do arquivo parece um vídeo de verdade.
+/// Requests the first `want` bytes from the local server, as the player does (HTTP with
+/// `Range`), and checks the response: status, size, time to first byte
+/// and whether the start of the file looks like a real video.
 async fn ler_pelo_servidor(
     engine: &Arc<Engine>,
     info_hash: &str,
@@ -177,7 +177,7 @@ async fn ler_pelo_servidor(
     Ok(())
 }
 
-/// Reconhece o começo dos formatos de vídeo mais comuns.
+/// Recognizes the start of the most common video formats.
 fn formato(b: &[u8]) -> String {
     let hex: String = b.iter().take(12).map(|x| format!("{x:02x}")).collect();
     let nome = if b.len() >= 8 && &b[4..8] == b"ftyp" {
@@ -194,7 +194,7 @@ fn formato(b: &[u8]) -> String {
     format!("{nome} ({hex})")
 }
 
-/// Peers extras para testes, como em `ENXAMECAST_EXTRA_PEERS=127.0.0.1:4240`.
+/// Extra peers for testing, as in `ENXAMECAST_EXTRA_PEERS=127.0.0.1:4240`.
 fn extra_peers() -> Vec<std::net::SocketAddr> {
     std::env::var("ENXAMECAST_EXTRA_PEERS")
         .unwrap_or_default()

@@ -1,0 +1,14 @@
+{
+  "bundle": {
+    "linux": {
+      "appimage": {
+        "files": {
+          "/usr/share/enxamecast/ffmpeg/ffmpeg": "ffmpeg/linux/ffmpeg",
+          "/usr/share/enxamecast/ffmpeg/ffprobe": "ffmpeg/linux/ffprobe",
+          "/usr/share/enxamecast/ffmpeg/LICENSE.txt": "ffmpeg/linux/LICENSE.txt",
+          "/usr/share/enxamecast/ffmpeg/SOURCE.txt": "ffmpeg/linux/SOURCE.txt"
+        }
+      }
+    }
+  }
+}

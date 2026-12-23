@@ -1,10 +1,10 @@
-//! Imagens que a pessoa escolhe para um vídeo (pôster e imagem de fundo).
+//! Images the user chooses for a video (poster and background image).
 //!
-//! Qualquer JPEG, PNG ou WebP é reduzido (nunca ampliado) e gravado em JPEG,
-//! direto no SQLite. Nada é buscado na internet.
+//! Any JPEG, PNG or WebP is scaled down (never up) and stored as JPEG,
+//! directly in SQLite. Nothing is fetched from the internet.
 //!
-//! As primeiras versões gravavam AVIF, que o WebKitGTK de várias distribuições (Ubuntu
-//! 24.04, por exemplo) não sabe mostrar. As imagens antigas são convertidas pelo FFmpeg.
+//! The first versions stored AVIF, which WebKitGTK on several distributions (Ubuntu
+//! 24.04, for example) cannot display. Old images are converted by FFmpeg.
 
 use std::{path::Path, process::Stdio, time::Duration};
 
@@ -15,16 +15,16 @@ use tokio::io::AsyncWriteExt;
 
 use crate::{db::Db, transcode};
 
-/// Qualidade do JPEG (0 a 100).
+/// JPEG quality (0 to 100).
 pub const JPEG_QUALITY: u8 = 85;
-/// Maior arquivo de imagem aceito.
+/// Largest image file accepted.
 pub const MAX_INPUT_BYTES: usize = 40 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArtKind {
-    /// Capa: cabe em 400×600 (proporção de pôster, nítido em telas de alta densidade).
+    /// Cover: fits in 400×600 (poster ratio, sharp on high-density screens).
     Poster,
-    /// Fundo do player: cabe em 1280×720.
+    /// Player background: fits in 1280×720.
     Backdrop,
 }
 
@@ -45,7 +45,7 @@ impl ArtKind {
     }
 }
 
-/// Converte uma imagem qualquer para JPEG no tamanho do tipo pedido.
+/// Converts any image to JPEG at the size of the requested kind.
 pub fn to_jpeg(data: &[u8], kind: ArtKind) -> anyhow::Result<Vec<u8>> {
     if data.len() > MAX_INPUT_BYTES {
         bail!(tr!(
@@ -65,7 +65,7 @@ pub fn to_jpeg(data: &[u8], kind: ArtKind) -> anyhow::Result<Vec<u8>> {
     } else {
         img
     };
-    // JPEG não tem transparência, e capa/fundo não precisam dela.
+    // JPEG has no transparency, and covers/backgrounds do not need it.
     let mut out = Vec::new();
     JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY)
         .encode_image(&img.to_rgb8())
@@ -73,12 +73,12 @@ pub fn to_jpeg(data: &[u8], kind: ArtKind) -> anyhow::Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Confere a assinatura de um arquivo AVIF.
+/// Checks the signature of an AVIF file.
 pub fn is_avif(data: &[u8]) -> bool {
     data.get(4..12) == Some(b"ftypavif".as_slice())
 }
 
-/// Converte um AVIF para JPEG com o FFmpeg, tudo pela memória.
+/// Converts an AVIF to JPEG with FFmpeg, entirely in memory.
 async fn avif_to_jpeg(ffmpeg: &Path, avif: &[u8]) -> anyhow::Result<Vec<u8>> {
     let mut child = transcode::command(ffmpeg)
         .args(["-hide_banner", "-v", "error", "-protocol_whitelist", "pipe"])
@@ -92,7 +92,7 @@ async fn avif_to_jpeg(ffmpeg: &Path, avif: &[u8]) -> anyhow::Result<Vec<u8>> {
     let mut stdin = child.stdin.take().context("stdin")?;
     let run = async {
         let write = async {
-            // O FFmpeg pode fechar a entrada antes do fim: quem decide é o código de saída.
+            // FFmpeg may close its input before the end: the exit code is what decides.
             let _ = stdin.write_all(avif).await;
             drop(stdin);
         };
@@ -105,9 +105,9 @@ async fn avif_to_jpeg(ffmpeg: &Path, avif: &[u8]) -> anyhow::Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
-/// Troca por JPEG as imagens AVIF do banco (versões antigas e bibliotecas importadas).
+/// Replaces the database's AVIF images with JPEG (old versions and imported libraries).
 ///
-/// O que não der para converter fica como está. Devolve quantas foram convertidas.
+/// Whatever cannot be converted stays as it is. Returns how many were converted.
 pub async fn convert_old_images(db: &Db) -> anyhow::Result<usize> {
     let old = db.avif_images()?;
     if old.is_empty() {
@@ -130,12 +130,12 @@ pub async fn convert_old_images(db: &Db) -> anyhow::Result<usize> {
 
 const JPEG_MAGIC: &[u8] = &[0xff, 0xd8, 0xff];
 
-/// Maior imagem aceita de uma biblioteca importada (as geradas pelo app ficam bem abaixo).
+/// Largest image accepted from an imported library (those made by the app are well below this).
 const MAX_IMPORT_BYTES: usize = 4 * 1024 * 1024;
 
-/// Confere se os bytes têm cara de uma imagem gerada pelo app (JPEG, ou AVIF nas versões
-/// antigas): assinatura certa, arquivo pequeno e dimensões dentro do limite do tipo.
-/// Não decodifica a imagem.
+/// Checks whether the bytes look like an image made by the app (JPEG, or AVIF in old
+/// versions): correct signature, small file and dimensions within the kind's limit.
+/// Does not decode the image.
 pub fn is_acceptable_image(data: &[u8], kind: ArtKind) -> bool {
     if data.len() > MAX_IMPORT_BYTES {
         return false;
@@ -153,7 +153,7 @@ pub fn is_acceptable_image(data: &[u8], kind: ArtKind) -> bool {
         data.get(o..o + 4)
             .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
     };
-    // Caixa `ispe`: nome, versão/flags, largura e altura.
+    // `ispe` box: name, version/flags, width and height.
     let mut sizes = data
         .windows(4)
         .enumerate()
@@ -194,7 +194,7 @@ mod tests {
         let backdrop = to_jpeg(&png(1920, 1080), ArtKind::Backdrop).unwrap();
         assert_eq!(size(&backdrop), (1280, 720));
 
-        // Imagem pequena não é ampliada.
+        // A small image is not scaled up.
         let small = to_jpeg(&png(120, 90), ArtKind::Backdrop).unwrap();
         assert_eq!(size(&small), (120, 90));
     }
@@ -223,7 +223,7 @@ mod tests {
         assert_eq!(convert_old_images(&db).await.unwrap(), 1);
         let jpeg = db.media_image("bom", 0, ArtKind::Poster).unwrap().unwrap();
         assert_eq!(size(&jpeg), (40, 60));
-        // A que não abre continua lá, sem impedir as outras.
+        // The one that does not open stays there, without blocking the others.
         assert_eq!(db.avif_images().unwrap().len(), 1);
     }
 

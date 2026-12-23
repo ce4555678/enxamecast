@@ -3,7 +3,7 @@ use leptos::{prelude::*, task::spawn_local};
 
 use crate::{
     api,
-    components::{lang_select::LangSelect, terms::terms_text},
+    components::{categories::CategoriesManager, lang_select::LangSelect, terms::terms_text},
     state::use_store,
 };
 
@@ -46,35 +46,37 @@ pub fn SettingsView() -> impl IntoView {
             <header class="page-head">
                 <h1>{move || store.t().nav_settings}</h1>
             </header>
-            <form class="settings" on:submit=move |ev| { ev.prevent_default(); save(); }>
-                <label class="field">
-                    <span class="field-label">{move || store.t().language}</span>
-                    <LangSelect/>
-                </label>
-                <label class="field">
-                    <span class="field-label">{move || (store.t().buffer_label)(buffer.get())}</span>
-                    <input
-                        type="range"
-                        min=MIN_BUFFER_MB
-                        max=MAX_BUFFER_MB
-                        step="64"
-                        prop:value=move || buffer.get().to_string()
-                        on:input=move |ev| if let Ok(v) = event_target_value(&ev).parse() { buffer.set(v) }
-                    />
-                    <span class="muted small">
-                        {move || store.t().buffer_hint}
-                    </span>
-                </label>
-                <div class="field">
-                    <label class="check field-label">
-                        <input
-                            type="checkbox"
-                            prop:checked=move || share.get()
-                            on:change=move |ev| share.set(event_target_checked(&ev))
-                        />
-                        {move || store.t().share_label}
+            <div class="settings">
+                <form class="settings-section" on:submit=move |ev| { ev.prevent_default(); save(); }>
+                    <label class="field">
+                        <span class="field-label">{move || store.t().language}</span>
+                        <LangSelect/>
                     </label>
-                    <span class="muted small">{move || store.t().share_hint}</span>
+                    <h2>{move || store.t().section_playback}</h2>
+                    <label class="field">
+                        <span class="field-label">{move || (store.t().buffer_label)(buffer.get())}</span>
+                        <input
+                            type="range"
+                            min=MIN_BUFFER_MB
+                            max=MAX_BUFFER_MB
+                            step="64"
+                            prop:value=move || buffer.get().to_string()
+                            on:input=move |ev| if let Ok(v) = event_target_value(&ev).parse() { buffer.set(v) }
+                        />
+                        <span class="hint">{move || store.t().buffer_hint}</span>
+                    </label>
+                    <h2>{move || store.t().section_sharing}</h2>
+                    <div class="field">
+                        <label class="check field-label">
+                            <input
+                                type="checkbox"
+                                prop:checked=move || share.get()
+                                on:change=move |ev| share.set(event_target_checked(&ev))
+                            />
+                            {move || store.t().share_label}
+                        </label>
+                        <span class="hint">{move || store.t().share_hint}</span>
+                    </div>
                     <label class="inline-field">
                         <span>{move || store.t().upload_limit}</span>
                         <select
@@ -84,7 +86,7 @@ pub fn SettingsView() -> impl IntoView {
                         >
                             {move || {
                                 let t = store.t();
-                                // Um valor salvo fora da lista (editado à mão) também aparece.
+                                // A saved value outside the list (edited by hand) also appears.
                                 let mut choices = UPLOAD_LIMIT_CHOICES_KBPS.to_vec();
                                 let current = upload_limit.get();
                                 if !choices.contains(&current) {
@@ -97,13 +99,21 @@ pub fn SettingsView() -> impl IntoView {
                             }}
                         </select>
                     </label>
-                </div>
-                <button class="btn primary" type="submit">{move || store.t().save}</button>
-            </form>
-            <details class="terms-details">
-                <summary>{move || store.t().terms_of_use}</summary>
-                {move || terms_text(store.lang.get())}
-            </details>
+                    <div class="settings-actions">
+                        <button class="btn primary" type="submit">{move || store.t().save}</button>
+                    </div>
+                </form>
+                <section class="settings-section">
+                    <h2>{move || store.t().categories}</h2>
+                    <CategoriesManager/>
+                </section>
+                <section class="settings-section">
+                    <details class="terms-details">
+                        <summary>{move || store.t().terms_of_use}</summary>
+                        {move || terms_text(store.lang.get())}
+                    </details>
+                </section>
+            </div>
             <footer class="about muted small">
                 {move || { let about = store.t().about; store.info.get().map(|i| about(&i.name, &i.version, &i.db_path)) }}
             </footer>

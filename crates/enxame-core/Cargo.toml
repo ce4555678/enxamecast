@@ -1,6 +1,6 @@
 [package]
 name = "enxame-core"
-description = "Motor do Enxamecast: torrent em memória, servidor de stream, SQLite e bibliotecas"
+description = "Enxamecast's engine: in-memory torrent, stream server, SQLite and libraries"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

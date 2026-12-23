@@ -1,6 +1,6 @@
-//! Teste de ponta a ponta sem internet: um seeder local (outra sessão do
-//! librqbit) serve um "vídeo", e o motor do Enxamecast toca ele pelo servidor
-//! HTTP local, com um buffer pequeno para forçar o descarte e a reabertura.
+//! End-to-end test without internet: a local seeder (another librqbit
+//! session) serves a "video", and Enxamecast's engine plays it through the local
+//! HTTP server, with a small buffer to force eviction and reopening.
 
 use std::{net::SocketAddr, path::Path, sync::Arc, time::Duration};
 
@@ -18,7 +18,7 @@ const PIECE: u32 = 256 * 1024;
 const VIDEO_LEN: usize = 12 * 1024 * 1024 + 12345;
 
 fn video_bytes() -> Vec<u8> {
-    // Dados pseudoaleatórios determinísticos.
+    // Deterministic pseudorandom data.
     let mut x: u64 = 0x9E3779B97F4A7C15;
     (0..VIDEO_LEN)
         .map(|_| {
@@ -64,7 +64,7 @@ async fn start_seeder(dir: &Path) -> (Arc<Session>, bytes::Bytes, SocketAddr) {
     (session, created.as_bytes().unwrap(), addr)
 }
 
-/// GET simples (HTTP/1.0) que devolve status, cabeçalhos e corpo.
+/// Simple GET (HTTP/1.0) that returns status, headers and body.
 async fn http_get(url: &str, range: Option<&str>) -> (u16, String, Vec<u8>) {
     let rest = url.strip_prefix("http://").unwrap();
     let (host, path) = rest.split_once('/').unwrap();
@@ -107,7 +107,7 @@ async fn streams_from_memory_and_refetches_after_eviction() {
     let engine = Engine::new(cfg).await.unwrap();
     let server = StreamServer::start(engine.clone()).await.unwrap();
 
-    // Metadados vindos do .torrent (como quando ele já está em cache no banco).
+    // Metadata coming from the .torrent (as when it is already cached in the database).
     let info = info_from_torrent_bytes(&torrent_bytes, None).unwrap();
     let file = info
         .files
@@ -132,8 +132,8 @@ async fn streams_from_memory_and_refetches_after_eviction() {
         .unwrap();
     let url = server.url(&info.info_hash, file.index, &file.name);
 
-    // 1) O vídeo inteiro, do começo ao fim.
-    // Enquanto baixa, o seeder local aparece na contagem de seeds.
+    // 1) The whole video, from start to finish.
+    // While downloading, the local seeder shows up in the seed count.
     let download = http_get(&url, None);
     tokio::pin!(download);
     let mut max_seeds = 0;
@@ -152,7 +152,7 @@ async fn streams_from_memory_and_refetches_after_eviction() {
     assert!(body == video, "o conteúdo bate com o arquivo original");
 
     let stats = engine.stats(&info.info_hash, file.index);
-    // Sem nada para baixar, o seed é solto, e isso não pode parecer falta de seeds.
+    // With nothing to download, the seed is dropped, and that must not look like a lack of seeds.
     assert_eq!(stats.seed_health(), SeedHealth::Idle, "{stats:?}");
     assert!(
         stats.buffer_used <= 3 * 1024 * 1024 + 2 * PIECE as u64,
@@ -160,7 +160,7 @@ async fn streams_from_memory_and_refetches_after_eviction() {
         stats.buffer_used
     );
 
-    // 2) Voltar para o começo, que já saiu da memória: o torrent é reaberto e baixa de novo.
+    // 2) Going back to the start, which has left memory: the torrent is reopened and downloads again.
     let (status, head, body) = http_get(&url, Some("bytes=1000-299999")).await;
     assert_eq!(status, 206, "{head}");
     assert!(
@@ -171,17 +171,17 @@ async fn streams_from_memory_and_refetches_after_eviction() {
     let stats = engine.stats(&info.info_hash, file.index);
     assert!(stats.refetches >= 1, "houve reabertura: {stats:?}");
 
-    // 3) Um pulo para perto do fim (o FFmpeg faz isso para ler o índice de MP4/MKV).
+    // 3) A jump to near the end (FFmpeg does this to read the MP4/MKV index).
     let (status, _, body) = http_get(&url, Some("bytes=-5000")).await;
     assert_eq!(status, 206);
     assert!(body == video[video.len() - 5000..]);
 
-    // 4) Endereço com token errado não entrega nada.
+    // 4) An address with the wrong token delivers nothing.
     let bad = url.replacen("/v/", "/v/x", 1);
     let (status, _, _) = http_get(&bad, None).await;
     assert_eq!(status, 404);
 
-    // Nada do vídeo foi gravado em disco pelo motor.
+    // Nothing from the video was written to disk by the engine.
     let written: u64 = walk(&work);
     assert_eq!(written, 0, "o motor não grava o vídeo no disco");
 
@@ -206,7 +206,7 @@ fn walk(p: &Path) -> u64 {
         .sum()
 }
 
-/// Legendas: associação ao vídeo certo, download pelo motor e gravação em pasta temporária.
+/// Subtitles: matching to the right video, download by the engine and writing to a temporary folder.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn stages_subtitles_for_each_video() {
     let dir = tempfile::tempdir().unwrap();
@@ -266,7 +266,7 @@ async fn stages_subtitles_for_each_video() {
     assert_eq!(std::fs::read(&p2).unwrap(), idx);
     assert_eq!(std::fs::read(p2.with_extension("sub")).unwrap(), sub);
 
-    // Com a pasta da sessão apagada (legenda trocada ou player fechado), nada é recriado.
+    // With the session folder deleted (subtitle changed or player closed), nothing is recreated.
     std::fs::remove_dir_all(&session).unwrap();
     assert!(
         enxame_core::subtitles::stage(&engine, &t, &ep1[0], &session)
@@ -279,7 +279,7 @@ async fn stages_subtitles_for_each_video() {
     engine.release(&info.info_hash).await;
 }
 
-/// Outro cliente que só conhece o Enxamecast como peer e tenta baixar o vídeo dele.
+/// Another client that only knows Enxamecast as a peer and tries to download the video from it.
 async fn start_leecher(
     dir: &Path,
     name: &str,
@@ -318,8 +318,8 @@ async fn start_leecher(
     (session, handle)
 }
 
-/// "Compartilhar com a rede enquanto assisto": desligado, ninguém recebe nada do
-/// Enxamecast; ligado, os trechos que estão na memória vão para quem pedir.
+/// "Share with the swarm while I watch": off, nobody receives anything from
+/// Enxamecast; on, the ranges in memory go to whoever requests them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn sharing_switch_controls_upload() {
     let dir = tempfile::tempdir().unwrap();
@@ -328,7 +328,7 @@ async fn sharing_switch_controls_upload() {
     std::fs::write(dir.path().join("Filme/filme.mp4"), &video).unwrap();
     let (_seeder, torrent_bytes, seeder_addr) = start_seeder(dir.path()).await;
 
-    // Buffer maior que o vídeo: depois de assistir, ele está todo na memória.
+    // Buffer larger than the video: after watching, all of it is in memory.
     let mut cfg = EngineConfig::new(dir.path().join("engine-work"), 64 * 1024 * 1024);
     cfg.enable_dht = false;
     cfg.enable_upnp = false;
@@ -351,7 +351,7 @@ async fn sharing_switch_controls_upload() {
     assert_eq!(status, 200);
     assert!(body == video);
 
-    // 1) Desligado: um cliente que só conhece o Enxamecast não recebe nada.
+    // 1) Off: a client that only knows Enxamecast receives nothing.
     let (_l1, h1) = start_leecher(dir.path(), "leecher-off", &torrent_bytes, engine_addr).await;
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert_eq!(h1.stats().progress_bytes, 0, "nada enviado com o compartilhamento desligado");
@@ -359,7 +359,7 @@ async fn sharing_switch_controls_upload() {
     assert!(!st.sharing);
     assert_eq!(st.uploaded_bytes, 0, "{st:?}");
 
-    // 2) Ligado (com o vídeo ainda aberto, sem reabrir nada): um cliente novo baixa tudo.
+    // 2) On (with the video still open, without reopening anything): a new client downloads it all.
     engine.set_sharing(Sharing {
         enabled: true,
         upload_limit_bps: Some(8 * 1024 * 1024),

@@ -1,13 +1,13 @@
-//! Armazenamento do torrent só em memória, com limite de tamanho.
+//! Memory-only torrent storage, with a size limit.
 //!
-//! Funciona como o buffer de um player de vídeo comum: os pedaços (pieces)
-//! que chegam ficam na RAM, e quando o total passa do limite os pedaços que
-//! já ficaram para trás da posição de leitura são descartados, começando
-//! pelos usados há mais tempo. Nada é gravado no disco.
+//! Works like the buffer of an ordinary video player: the pieces that
+//! arrive stay in RAM, and when the total goes over the limit the pieces
+//! already behind the read position are discarded, starting with the
+//! least recently used. Nothing is written to disk.
 //!
-//! O librqbit continua achando que tem os pedaços descartados. Se o player
-//! voltar para um trecho descartado, a leitura falha com [`PIECE_EVICTED`] e o
-//! motor ([`super::Engine`]) reabre o torrent para baixar aquele trecho de novo.
+//! librqbit still believes it has the discarded pieces. If the player
+//! goes back to a discarded range, the read fails with [`PIECE_EVICTED`] and the
+//! engine ([`super::Engine`]) reopens the torrent to download that range again.
 
 use enxame_shared::tr;
 use std::{
@@ -27,19 +27,19 @@ use librqbit::{
 use librqbit_core::lengths::{Lengths, ValidPieceIndex};
 use parking_lot::{Mutex, RwLock};
 
-/// Mensagem do erro de leitura de um pedaço que já saiu do buffer.
+/// Error message for reading a piece that has already left the buffer.
 pub const PIECE_EVICTED: &str = "enxamecast: piece evicted from memory buffer";
 
-/// Quanto à frente da posição de leitura o buffer protege (o librqbit pede 32 MB adiante).
+/// How far ahead of the read position the buffer protects (librqbit requests 32 MB ahead).
 pub const PROTECT_AHEAD_BYTES: u64 = 48 * 1024 * 1024;
-/// Quanto atrás da posição de leitura o buffer evita descartar.
+/// How far behind the read position the buffer avoids discarding.
 pub const PROTECT_BEHIND_BYTES: u64 = 4 * 1024 * 1024;
 
-/// Estado compartilhado entre o armazenamento e o motor de um torrent.
+/// State shared between a torrent's storage and the engine.
 pub struct BufferShared {
     limit: AtomicU64,
     used: AtomicU64,
-    /// Posição (offset absoluto no torrent) de cada leitor ativo.
+    /// Position (absolute offset in the torrent) of each active reader.
     readers: Arc<Mutex<HashMap<u64, u64>>>,
     protect_ahead: u64,
     protect_behind: u64,
@@ -77,7 +77,7 @@ impl BufferShared {
 #[derive(Clone)]
 pub struct MemoryStorageFactory {
     shared: Arc<BufferShared>,
-    /// Bitfield de pedaços completos em memória, para as estatísticas.
+    /// Bitfield of complete pieces in memory, for the statistics.
     present: Arc<RwLock<Vec<bool>>>,
 }
 
@@ -88,7 +88,7 @@ impl MemoryStorageFactory {
             present: Arc::new(RwLock::new(Vec::new())),
         }
     }
-    /// Quais pedaços estão completos na memória agora.
+    /// Which pieces are complete in memory right now.
     pub fn present(&self) -> Arc<RwLock<Vec<bool>>> {
         self.present.clone()
     }
@@ -165,7 +165,7 @@ impl MemoryStorage {
         Ok((idx, (abs % pl) as usize))
     }
 
-    /// Descarta pedaços completos até ficar abaixo do limite, sem mexer perto dos leitores.
+    /// Discards complete pieces until below the limit, without touching those near the readers.
     fn evict(&self) {
         let limit = self.shared.limit();
         if self.shared.used() <= limit {
@@ -357,7 +357,7 @@ mod tests {
             len: total,
         }]
         .into();
-        // Janelas pequenas, na escala dos pedaços de 1 KB do teste.
+        // Small windows, on the scale of the test's 1 KB pieces.
         let shared = BufferShared::with_windows(limit, readers, 2 * PL as u64, PL as u64);
         let present = Arc::new(RwLock::new(vec![false; pieces as usize]));
         (
@@ -375,7 +375,7 @@ mod tests {
 
     #[test]
     fn keeps_under_limit_and_evicts_oldest_behind_reader() {
-        // Limite de 8 pedaços; o leitor está lá na frente, então o que ficou para trás pode sair.
+        // Limit of 8 pieces; the reader is far ahead, so whatever was left behind may go.
         let readers = Arc::new(Mutex::new(HashMap::new()));
         let (s, shared) = storage(8 * PL as u64, 200, readers.clone());
         for i in 0..8 {
@@ -389,11 +389,11 @@ mod tests {
             "voltou para baixo do limite: {}",
             shared.used()
         );
-        // O pedaço 0 (mais antigo) saiu e a leitura dele falha com o erro de descarte.
+        // Piece 0 (the oldest) is gone and reading it fails with the eviction error.
         let mut buf = [0u8; 10];
         let err = s.pread_exact(0, 0, &mut buf).unwrap_err();
         assert!(err.to_string().contains(PIECE_EVICTED));
-        // O pedaço mais novo continua lá.
+        // The newest piece is still there.
         s.pread_exact(0, 8 * PL as u64, &mut buf).unwrap();
         assert_eq!(buf, [8u8; 10]);
     }
@@ -402,7 +402,7 @@ mod tests {
     fn never_evicts_incomplete_or_protected() {
         let readers = Arc::new(Mutex::new(HashMap::new()));
         let (s, shared) = storage(PL as u64, 10, readers.clone());
-        // Leitor no pedaço 1: protege do pedaço 0 ao 3 (1 atrás, 2 à frente).
+        // Reader on piece 1: protects pieces 0 through 3 (1 behind, 2 ahead).
         readers.lock().insert(1, PL as u64);
         for i in 0..4 {
             fill(&s, i);
@@ -418,7 +418,7 @@ mod tests {
             4 * PL as u64,
             "o pedaço 9, fora da janela, foi o que saiu"
         );
-        // Escrita parcial (pedaço incompleto) também nunca sai.
+        // A partial write (incomplete piece) is never evicted either.
         let (s2, shared2) = storage(PL as u64, 10, Arc::new(Mutex::new(HashMap::new())));
         s2.pwrite_all(0, 0, &[1u8; 100]).unwrap();
         s2.pwrite_all(0, PL as u64, &[1u8; 100]).unwrap();

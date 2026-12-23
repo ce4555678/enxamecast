@@ -28,8 +28,12 @@
     "active": true,
     "targets": ["deb", "rpm", "appimage", "nsis", "msi"],
     "category": "Video",
-    "shortDescription": "Vídeos por torrent sob demanda",
+    "shortDescription": "On-demand torrent videos",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../LICENCAS-DE-TERCEIROS.txt": "LICENCAS-DE-TERCEIROS.txt"
+    },
     "linux": {
       "deb": {
         "depends": ["ca-certificates", "ffmpeg", "gstreamer1.0-libav"]

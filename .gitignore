@@ -3,5 +3,6 @@
 *.sqlite
 *.db
 /src-tauri/gen/schemas
+/src-tauri/ffmpeg/
 # Added by code-review-graph
 .code-review-graph/

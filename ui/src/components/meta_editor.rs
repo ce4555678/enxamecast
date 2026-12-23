@@ -1,12 +1,12 @@
-//! Formulário com as informações de um vídeo: título, descrição, pôster e imagem de fundo.
-//! Tudo é preenchido pela pessoa; as imagens viram JPEG no backend e ficam no SQLite.
+//! Form with a video's information: title, description, poster and background image.
+//! Everything is filled in by the user; images become JPEG in the backend and stay in SQLite.
 
 use enxame_shared::MediaMeta;
 use leptos::{prelude::*, task::spawn_local};
 
 use crate::{api, state::use_store};
 
-/// Troca (ou põe) o registro de um vídeo na lista.
+/// Replaces (or adds) a video's record in the list.
 pub fn upsert_meta(list: RwSignal<Vec<MediaMeta>>, m: MediaMeta) {
     list.update(|v| match v.iter_mut().find(|x| x.file_index == m.file_index) {
         Some(x) => *x = m,
@@ -18,10 +18,10 @@ pub fn upsert_meta(list: RwSignal<Vec<MediaMeta>>, m: MediaMeta) {
 pub fn MetaEditor(
     info_hash: String,
     file_index: usize,
-    /// Título sugerido (nome do arquivo) quando ainda não há título salvo.
+    /// Suggested title (file name) when there is no saved title yet.
     default_title: String,
     meta: RwSignal<Vec<MediaMeta>>,
-    /// Fecha o formulário.
+    /// Closes the form.
     editing: RwSignal<Option<usize>>,
 ) -> impl IntoView {
     let store = use_store();
@@ -36,7 +36,7 @@ pub fn MetaEditor(
             .unwrap_or(default_title),
     );
     let overview = RwSignal::new(start.map(|m| m.overview).unwrap_or_default());
-    // Imagem sendo convertida ("poster" ou "backdrop").
+    // Image being converted ("poster" or "backdrop").
     let busy: RwSignal<Option<&'static str>> = RwSignal::new(None);
     let backdrop: RwSignal<Option<String>> = RwSignal::new(None);
 

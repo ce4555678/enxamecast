@@ -1,8 +1,8 @@
-//! Estado global da interface (parecido com um store do Zustand, mas com sinais do Leptos).
+//! Global interface state (similar to a Zustand store, but with Leptos signals).
 
 use std::time::Duration;
 
-use enxame_shared::{Library, RecentTorrent};
+use enxame_shared::{Category, Library, RecentTorrent};
 use leptos::{prelude::*, task::spawn_local};
 use wasm_bindgen::{prelude::*, JsCast};
 
@@ -17,7 +17,7 @@ pub enum View {
     Torrent(String),
     Library(i64),
     Settings,
-    /// Player embutido: (info_hash, file_index, título).
+    /// Built-in player: (info_hash, file_index, title).
     Player(String, usize, Option<String>),
 }
 
@@ -32,13 +32,14 @@ pub struct Toast {
 pub struct Store {
     pub view: RwSignal<View>,
     pub libraries: RwSignal<Vec<Library>>,
+    pub categories: RwSignal<Vec<Category>>,
     pub recent: RwSignal<Vec<RecentTorrent>>,
-    /// Tela de onde o player foi aberto (o botão "voltar" volta para ela).
+    /// Screen the player was opened from (the "back" button returns to it).
     pub player_back: RwSignal<View>,
     pub toast: RwSignal<Option<Toast>>,
     pub info: RwSignal<Option<AppInfo>>,
     pub lang: RwSignal<Lang>,
-    /// Legenda do player embutido: número do pedido atual e falas recebidas.
+    /// Built-in player subtitle: number of the current request and cues received.
     pub sub_session: RwSignal<u64>,
     pub sub_cues: RwSignal<Vec<enxame_shared::SubtitleCue>>,
 }
@@ -48,6 +49,7 @@ impl Store {
         Self {
             view: RwSignal::new(View::Home),
             libraries: RwSignal::new(Vec::new()),
+            categories: RwSignal::new(Vec::new()),
             recent: RwSignal::new(Vec::new()),
             player_back: RwSignal::new(View::Home),
             toast: RwSignal::new(None),
@@ -58,12 +60,12 @@ impl Store {
         }
     }
 
-    /// Textos no idioma atual (reativo: a tela se refaz quando o idioma muda).
+    /// Texts in the current language (reactive: the screen rebuilds when the language changes).
     pub fn t(self) -> &'static Tr {
         self.lang.get().tr()
     }
 
-    /// Textos no idioma atual, sem registrar dependência (para callbacks).
+    /// Texts in the current language, without registering a dependency (for callbacks).
     pub fn tu(self) -> &'static Tr {
         self.lang.get_untracked().tr()
     }
@@ -76,11 +78,11 @@ impl Store {
         });
     }
 
-    /// Troca de tela com View Transitions, quando o webview tiver suporte.
+    /// Screen change with View Transitions, when the webview supports it.
     ///
-    /// No WebKit (WebKitGTK no Linux, WKWebView no macOS) a transição deixa a
-    /// área de conteúdo preta: o DOM é atualizado, mas o compositor não repinta.
-    /// Lá a troca é direta.
+    /// On WebKit (WebKitGTK on Linux, WKWebView on macOS) the transition leaves the
+    /// content area black: the DOM is updated, but the compositor does not repaint.
+    /// There the change is direct.
     pub fn navigate(self, to: View) {
         if self.view.get_untracked() == to {
             return;
@@ -98,7 +100,7 @@ impl Store {
         match (doc, start) {
             (Some(doc), Some(start)) => {
                 let cb = Closure::once_into_js(move || {
-                    // Devolve uma promessa que resolve depois que o Leptos atualiza a tela.
+                    // Returns a promise that resolves after Leptos updates the screen.
                     js_sys::Promise::new(&mut |resolve, _| {
                         view.set(to.clone());
                         let _ = web_sys::window()
@@ -139,6 +141,15 @@ impl Store {
         spawn_local(async move {
             match api::list_libraries().await {
                 Ok(l) => self.libraries.set(l),
+                Err(e) => self.error(e),
+            }
+        });
+    }
+
+    pub fn reload_categories(self) {
+        spawn_local(async move {
+            match api::list_categories().await {
+                Ok(c) => self.categories.set(c),
                 Err(e) => self.error(e),
             }
         });

@@ -1,7 +1,7 @@
-//! Tipos que trafegam entre o backend (Tauri) e a interface (Leptos).
+//! Types exchanged between the backend (Tauri) and the interface (Leptos).
 //!
-//! Tudo aqui é serializado em JSON pelo `invoke` do Tauri, por isso os
-//! campos usam camelCase do lado do JavaScript.
+//! Everything here is serialized to JSON by Tauri's `invoke`, which is why the
+//! fields use camelCase on the JavaScript side.
 
 use serde::{Deserialize, Serialize};
 
@@ -10,35 +10,38 @@ pub mod subtitles;
 
 pub use subtitles::{is_subtitle_name, preferred_subtitle, SubtitleTrack};
 
-/// Nome do app em um lugar só. Troque aqui para renomear tudo que é visível.
+/// App name in a single place. Change it here to rename everything visible.
 pub const APP_NAME: &str = "Enxamecast";
 
-/// Versão dos termos de uso. Aumente quando o texto mudar, para pedir o aceite de novo.
+/// Version of the terms of use. Increase it when the text changes, to ask for acceptance again.
 pub const TERMS_VERSION: i64 = 1;
-/// Texto dos termos de uso em português (o mesmo do arquivo TERMOS.md).
+/// Text of the terms of use in Portuguese (same as the TERMOS.md file).
 pub const TERMS_MD: &str = include_str!("../../../TERMOS.md");
-/// Termos de uso em inglês (TERMS.md).
+/// Terms of use in English (TERMS.md).
 pub const TERMS_EN_MD: &str = include_str!("../../../TERMS.md");
-/// Termos de uso em espanhol (TERMINOS.md).
+/// Terms of use in Spanish (TERMINOS.md).
 pub const TERMS_ES_MD: &str = include_str!("../../../TERMINOS.md");
 
-/// Versão do formato dos arquivos de biblioteca exportados.
+/// Format version of exported library files.
 pub const LIBRARY_FORMAT_VERSION: i64 = 1;
-/// Extensão dos arquivos de biblioteca (sem o ponto).
+/// Optional features written to exported files. They only add tables and
+/// columns that old versions ignore, so they do not change `LIBRARY_FORMAT_VERSION`.
+pub const LIBRARY_FORMAT_FEATURES: &str = "categories,library_cover";
+/// Extension of library files (without the dot).
 pub const LIBRARY_EXTENSION: &str = "enxamecast";
 
-/// Limite padrão do buffer em memória, em MB.
+/// Default limit of the in-memory buffer, in MB.
 pub const DEFAULT_BUFFER_MB: u64 = 256;
-/// Menor e maior limite aceitos para o buffer, em MB.
+/// Smallest and largest limits accepted for the buffer, in MB.
 pub const MIN_BUFFER_MB: u64 = 64;
 pub const MAX_BUFFER_MB: u64 = 4096;
 
-/// Limite padrão de upload enquanto o vídeo toca, em kbit/s (5 Mbps).
+/// Default upload limit while the video plays, in kbit/s (5 Mbps).
 pub const DEFAULT_UPLOAD_LIMIT_KBPS: u32 = 5_000;
-/// Opções de limite de upload oferecidas na interface, em kbit/s (0 = sem limite).
+/// Upload limit options offered in the interface, in kbit/s (0 = no limit).
 pub const UPLOAD_LIMIT_CHOICES_KBPS: &[u32] = &[1_000, 5_000, 20_000, 0];
-/// Menor limite aceito, em kbit/s. Abaixo disso o limitador do librqbit não consegue
-/// liberar nem um bloco de 16 KiB por segundo.
+/// Smallest limit accepted, in kbit/s. Below this, librqbit's limiter cannot
+/// release even one 16 KiB block per second.
 pub const MIN_UPLOAD_LIMIT_KBPS: u32 = 256;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -66,14 +69,14 @@ impl TorrentInfo {
         self.files.iter().filter(|f| f.is_video)
     }
 
-    /// Vídeos na ordem em que aparecem na tela e tocam em sequência.
+    /// Videos in the order they appear on screen and play in sequence.
     pub fn ordered_videos(&self) -> Vec<&TorrentFile> {
         let mut videos: Vec<_> = self.videos().collect();
         videos.sort_by(|a, b| natural_cmp(&a.path, &b.path));
         videos
     }
 
-    /// O vídeo que vem depois deste no torrent.
+    /// The video that comes after this one in the torrent.
     pub fn next_video(&self, file_index: usize) -> Option<&TorrentFile> {
         let videos = self.ordered_videos();
         let i = videos.iter().position(|f| f.index == file_index)?;
@@ -81,8 +84,8 @@ impl TorrentInfo {
     }
 }
 
-/// Compara nomes sem diferenciar maiúsculas e com os números pelo valor
-/// ("Episódio 2" vem antes de "Episódio 10").
+/// Compares names ignoring case and with numbers by value
+/// ("Episódio 2" comes before "Episódio 10").
 fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     use std::cmp::Ordering;
 
@@ -95,7 +98,7 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     let (mut x, mut y) = (a.as_str(), b.as_str());
     loop {
         let (Some(cx), Some(cy)) = (x.chars().next(), y.chars().next()) else {
-            // Um acabou. No empate ("01" e "1") decide o texto, para a ordem ser sempre a mesma.
+            // One has ended. On a tie ("01" and "1") the text decides, so the order is always the same.
             return x.len().cmp(&y.len()).then_with(|| a.cmp(&b));
         };
         let order = if cx.is_ascii_digit() && cy.is_ascii_digit() {
@@ -112,7 +115,7 @@ fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// Torrent já aberto alguma vez, para a lista de recentes.
+/// Torrent opened at some point, for the recents list.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RecentTorrent {
@@ -132,6 +135,22 @@ pub struct Library {
     pub item_count: i64,
     pub created_at: String,
     pub updated_at: String,
+    /// Whether the library has a cover (the image is requested separately because it is large).
+    #[serde(default)]
+    pub has_cover: bool,
+}
+
+/// Label the user puts on videos (e.g. Documentary, Anime). Applies to the video
+/// in any library and goes along when the library is exported.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Category {
+    pub id: i64,
+    pub name: String,
+    /// Color in `#rrggbb` format, or empty for the default color.
+    pub color: String,
+    /// How many videos have this category.
+    pub item_count: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -146,6 +165,9 @@ pub struct LibraryItem {
     pub size: u64,
     pub torrent_name: String,
     pub added_at: String,
+    /// The video's categories (`Category` ids).
+    #[serde(default)]
+    pub category_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -154,34 +176,34 @@ pub struct StreamStats {
     pub download_bps: f64,
     pub upload_bps: f64,
     pub peers: usize,
-    /// Quantos dos peers conectados têm o torrent completo.
+    /// How many of the connected peers have the complete torrent.
     #[serde(default)]
     pub seeds: usize,
-    /// Peers que o motor desconectou porque não falta baixar nada por enquanto.
+    /// Peers the engine disconnected because there is nothing left to download for now.
     #[serde(default)]
     pub idle_peers: usize,
-    /// Bytes do vídeo guardados agora na memória.
+    /// Bytes of the video currently held in memory.
     pub buffer_used: u64,
     pub buffer_limit: u64,
-    /// Quantos bytes contínuos já estão prontos a partir da posição atual.
+    /// How many contiguous bytes are ready from the current position.
     pub ready_ahead: u64,
-    /// Quantas vezes o torrent foi reaberto para buscar trechos já descartados.
+    /// How many times the torrent was reopened to fetch ranges already discarded.
     pub refetches: u32,
     pub state: String,
-    /// O app está enviando dados para outros peers (opção "compartilhar enquanto assisto").
+    /// The app is sending data to other peers ("share while I watch" option).
     pub sharing: bool,
-    /// Bytes já enviados para outros peers neste vídeo.
+    /// Bytes already sent to other peers for this video.
     pub uploaded_bytes: u64,
 }
 
-/// Saúde do torrent, pelos seeds conectados agora (não é o total do enxame).
+/// Torrent health, based on the seeds connected now (not the swarm total).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeedHealth {
-    /// Ninguém conectado ainda: não dá para avaliar.
+    /// Nobody connected yet: cannot be assessed.
     Unknown,
-    /// Nada para baixar agora: o motor soltou os seeds e volta a eles quando precisar.
+    /// Nothing to download now: the engine dropped the seeds and returns to them when needed.
     Idle,
-    /// Há peers, mas nenhum tem o torrent completo.
+    /// There are peers, but none has the complete torrent.
     NoSeeds,
     Weak,
     Fair,
@@ -205,10 +227,10 @@ impl StreamStats {
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub buffer_mb: u64,
-    /// Envia para outros peers os trechos que estão na memória enquanto o vídeo toca.
+    /// Sends other peers the ranges held in memory while the video plays.
     #[serde(default = "default_true")]
     pub share_while_watching: bool,
-    /// Limite de upload em kbit/s; 0 = sem limite.
+    /// Upload limit in kbit/s; 0 = no limit.
     #[serde(default = "default_upload_limit")]
     pub upload_limit_kbps: u32,
 }
@@ -232,41 +254,41 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Limite de upload em bytes por segundo (`None` = sem limite).
+    /// Upload limit in bytes per second (`None` = no limit).
     pub fn upload_limit_bytes_per_sec(&self) -> Option<u32> {
         (self.upload_limit_kbps > 0)
             .then(|| self.upload_limit_kbps.max(MIN_UPLOAD_LIMIT_KBPS).saturating_mul(1000 / 8))
     }
 }
 
-/// Filme ou série encontrado para um vídeo do torrent (Wikidata, Wikipédia, TVmaze).
+/// Information the user filled in for a torrent's video.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaMeta {
     pub info_hash: String,
     pub file_index: usize,
-    /// Título escolhido pela pessoa (vazio: usa o nome do arquivo).
+    /// Title chosen by the user (empty: uses the file name).
     pub title: String,
     pub overview: String,
-    /// Pôster como `data:` URL (pequeno, vem junto na lista).
+    /// Poster as a `data:` URL (small, comes along with the list).
     pub poster: Option<String>,
-    /// Tem imagem de fundo (ela é pedida à parte: é maior).
+    /// Has a background image (requested separately: it is larger).
     pub has_backdrop: bool,
 }
 
-/// Como o vídeo chega ao `<video>` do app.
+/// How the video reaches the app's `<video>`.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum WebPlayMode {
-    /// O arquivo já toca no webview: vai direto, com Range.
+    /// The file already plays in the webview: goes directly, with Range.
     Direct,
-    /// O FFmpeg só troca o container (e talvez o áudio). Gasta pouco.
+    /// FFmpeg only changes the container (and maybe the audio). Cheap.
     Remux,
-    /// O FFmpeg recodifica o vídeo para H.264. Gasta processador.
+    /// FFmpeg re-encodes the video to H.264. Uses CPU.
     Transcode,
 }
 
-/// Vídeo pronto para o player embutido.
+/// Video ready for the built-in player.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WebPlayback {
@@ -274,31 +296,31 @@ pub struct WebPlayback {
     pub file_index: usize,
     pub title: String,
     pub mode: WebPlayMode,
-    /// Duração em segundos (0 se o FFmpeg não soube dizer).
+    /// Duration in seconds (0 if FFmpeg could not tell).
     pub duration: f64,
     pub video_codec: String,
     pub audio_codec: String,
     pub width: u32,
     pub height: u32,
-    /// Endereço do arquivo original (modo direto).
+    /// Address of the original file (direct mode).
     pub direct_url: String,
-    /// Endereço do FFmpeg; a interface acrescenta `start`, `a`, `tv` e `ta` (ver [`WebPlayback::stream_at`]).
+    /// FFmpeg address; the interface adds `start`, `a`, `tv` and `ta` (see [`WebPlayback::stream_at`]).
     pub stream_url: String,
     pub resume_at: Option<f64>,
-    /// O vídeo precisa ser recodificado (não é H.264 de 8 bits).
+    /// The video needs re-encoding (it is not 8-bit H.264).
     pub transcode_video: bool,
     pub audio_tracks: Vec<WebAudioTrack>,
-    /// Legendas de texto: embutidas no arquivo e arquivos do torrent.
+    /// Text subtitles: embedded in the file and files from the torrent.
     pub subtitle_tracks: Vec<WebSubtitleTrack>,
-    /// Legenda que já abre ligada (índice em `subtitle_tracks`).
+    /// Subtitle that starts turned on (index in `subtitle_tracks`).
     pub default_subtitle: Option<usize>,
 }
 
-/// Legenda que a pessoa pode escolher no player embutido.
+/// Subtitle the user can choose in the built-in player.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WebSubtitleTrack {
-    /// "e:N" (N-ésima legenda embutida) ou "x:N" (arquivo N do torrent).
+    /// "e:N" (N-th embedded subtitle) or "x:N" (file N of the torrent).
     pub id: String,
     pub label: String,
     pub lang: Option<String>,
@@ -306,13 +328,13 @@ pub struct WebSubtitleTrack {
 }
 
 impl WebSubtitleTrack {
-    /// Embutida: precisa ser lida junto com o vídeo, a partir da posição atual.
+    /// Embedded: must be read along with the video, from the current position.
     pub fn is_embedded(&self) -> bool {
         self.id.starts_with("e:")
     }
 }
 
-/// Uma fala da legenda, em segundos desde o começo do vídeo.
+/// One subtitle cue, in seconds from the start of the video.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SubtitleCue {
@@ -321,30 +343,30 @@ pub struct SubtitleCue {
     pub text: String,
 }
 
-/// Evento `subtitle-cues`: falas que acabaram de sair do FFmpeg.
+/// `subtitle-cues` event: cues that just came out of FFmpeg.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SubtitleCues {
-    /// Número escolhido pela interface ao pedir a legenda (descarta respostas antigas).
+    /// Number chosen by the interface when requesting the subtitle (discards old responses).
     pub session: u64,
     pub cues: Vec<SubtitleCue>,
-    /// A legenda terminou (ou falhou).
+    /// The subtitle has ended (or failed).
     pub done: bool,
     pub error: Option<String>,
 }
 
-/// Faixa de áudio que a pessoa pode escolher no player embutido.
+/// Audio track the user can choose in the built-in player.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WebAudioTrack {
     pub label: String,
-    /// O áudio precisa virar AAC (AC3, DTS, Opus...).
+    /// The audio must be converted to AAC (AC3, DTS, Opus...).
     pub transcode: bool,
     pub default: bool,
 }
 
 impl WebPlayback {
-    /// Endereço do FFmpeg começando em `start` segundos, com a faixa de áudio `audio`.
+    /// FFmpeg address starting at `start` seconds, with the `audio` track.
     pub fn stream_at(&self, start: f64, audio: usize) -> String {
         let ta = self.audio_tracks.get(audio).is_some_and(|t| t.transcode);
         format!(
@@ -365,9 +387,12 @@ pub struct ImportReport {
     pub items_added: usize,
     pub items_skipped: usize,
     pub torrents_added: usize,
+    /// Categories that did not exist yet and were created.
+    #[serde(default)]
+    pub categories_added: usize,
 }
 
-/// Extensões tratadas como vídeo.
+/// Extensions treated as video.
 pub const VIDEO_EXTENSIONS: &[&str] = &[
     "mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "mpg", "mpeg", "ts", "m2ts", "ogv",
     "3gp",
@@ -380,7 +405,7 @@ pub fn is_video_name(name: &str) -> bool {
     }
 }
 
-/// Tipo MIME usado para servir o arquivo ao player.
+/// MIME type used to serve the file to the player.
 pub fn mime_for(name: &str) -> &'static str {
     let ext = name
         .rsplit_once('.')
@@ -389,7 +414,7 @@ pub fn mime_for(name: &str) -> &'static str {
     match ext.as_str() {
         "mp4" | "m4v" => "video/mp4",
         "webm" => "video/webm",
-        // Muitos webviews só tentam tocar MKV quando ele chega como WebM.
+        // Many webviews only try to play MKV when it arrives as WebM.
         "mkv" => "video/webm",
         "mov" => "video/quicktime",
         "ogv" => "video/ogg",
@@ -405,7 +430,7 @@ pub fn mime_for(name: &str) -> &'static str {
     }
 }
 
-/// Formata bytes em texto legível (pt-BR).
+/// Formats bytes as readable text (pt-BR).
 pub fn human_bytes(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut value = bytes as f64;

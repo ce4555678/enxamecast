@@ -1,14 +1,14 @@
-# Cópia ajustada do librqbit 9.1.0
+# Patched copy of librqbit 9.1.0
 
-Cópia do crate [librqbit](https://crates.io/crates/librqbit) 9.1.0 (rqbit, licença Apache-2.0, https://github.com/ikatson/rqbit), usada pelo `[patch.crates-io]` do `Cargo.toml` da raiz.
+Copy of the [librqbit](https://crates.io/crates/librqbit) 9.1.0 crate (rqbit, Apache-2.0 license, https://github.com/ikatson/rqbit), used by the `[patch.crates-io]` section of the root `Cargo.toml`.
 
-Única mudança: uma chave para pausar o envio de dados (upload) com a sessão rodando, usada pela opção "Compartilhar com a rede enquanto assisto". Todos os trechos alterados estão marcados com `ENXAMECAST:`.
+Only change: a switch to pause sending data (upload) while the session is running, used by the "Share with the swarm while I watch" option. All modified sections are marked with `ENXAMECAST:`.
 
-- `Session::set_upload_paused` / `Session::is_upload_paused` (`src/session.rs`): a chave fica num `AtomicBool` da sessão, compartilhado com todos os torrents (`ManagedTorrentOptions::upload_paused` em `src/torrent_state/mod.rs`).
-- Pausado, o cliente não manda o bitfield nem mensagens `HAVE`, então os outros peers não sabem que ele tem peças.
-- Pedidos de peças que chegarem mesmo assim são ignorados, sem derrubar a conexão, porque esse peer pode estar mandando dados para nós. O que já estava na fila de envio é descartado (`src/torrent_state/live/mod.rs`).
-- A opção `disable-upload` original continua igual. A diferença é que a pausa dinâmica não descarta peers novos quando o torrent não tem arquivos selecionados: o Enxamecast nunca seleciona arquivos, e sem isso os peers encontrados antes de o player abrir o stream seriam perdidos.
+- `Session::set_upload_paused` / `Session::is_upload_paused` (`src/session.rs`): the switch is an `AtomicBool` in the session, shared with all torrents (`ManagedTorrentOptions::upload_paused` in `src/torrent_state/mod.rs`).
+- While paused, the client sends neither the bitfield nor `HAVE` messages, so other peers do not know it has pieces.
+- Piece requests that arrive anyway are ignored without dropping the connection, because that peer may be sending data to us. Whatever was already in the send queue is discarded (`src/torrent_state/live/mod.rs`).
+- The original `disable-upload` option is unchanged. The difference is that the dynamic pause does not discard new peers when the torrent has no files selected: Enxamecast never selects files, and without this the peers found before the player opens the stream would be lost.
 
-O limite de velocidade de upload não precisou de mudança: ele usa `Session::ratelimits.set_upload_bps`, que já existe no 9.1.
+The upload speed limit needed no change: it uses `Session::ratelimits.set_upload_bps`, which already exists in 9.1.
 
-Para atualizar o librqbit, refaça essas mudanças na versão nova ou apague esta pasta se a versão nova tiver uma forma própria de pausar o upload.
+To update librqbit, reapply these changes to the new version, or delete this folder if the new version has its own way to pause uploads.

@@ -1,11 +1,11 @@
-//! Servidor HTTP local que entrega o vídeo ao player e ao FFmpeg, com suporte a `Range`
-//! (é assim que eles pulam para outro ponto do vídeo).
+//! Local HTTP server that delivers the video to the player and to FFmpeg, with `Range`
+//! support (that is how they jump to another point in the video).
 //!
-//! Também entrega o vídeo convertido pelo FFmpeg para o `<video>` do app
-//! (rota `/t/...`, ver [`crate::transcode`]).
+//! Also delivers the video converted by FFmpeg to the app's `<video>`
+//! (`/t/...` route, see [`crate::transcode`]).
 //!
-//! Só escuta em 127.0.0.1 e cada endereço leva um token aleatório, então
-//! outros programas da rede não conseguem puxar o vídeo.
+//! Listens only on 127.0.0.1 and each address carries a random token, so
+//! other programs on the network cannot pull the video.
 
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 
@@ -38,13 +38,13 @@ pub struct StreamServer {
 struct TranscodeQuery {
     #[serde(default)]
     start: f64,
-    /// Faixa de áudio (índice entre as faixas de áudio).
+    /// Audio track (index among the audio tracks).
     #[serde(default)]
     a: usize,
-    /// 1: recodifica o vídeo.
+    /// 1: re-encodes the video.
     #[serde(default)]
     tv: u8,
-    /// 1: recodifica o áudio para AAC.
+    /// 1: re-encodes the audio to AAC.
     #[serde(default)]
     ta: u8,
 }
@@ -80,7 +80,7 @@ impl StreamServer {
         Ok(Self { addr, token })
     }
 
-    /// Endereço do vídeo para o player.
+    /// Address of the video for the player.
     pub fn url(&self, info_hash: &str, file_index: usize, file_name: &str) -> String {
         let safe: String = url::form_urlencoded::byte_serialize(file_name.as_bytes()).collect();
         format!(
@@ -89,7 +89,7 @@ impl StreamServer {
         )
     }
 
-    /// Endereço do vídeo convertido pelo FFmpeg (sem os parâmetros).
+    /// Address of the video converted by FFmpeg (without the parameters).
     pub fn transcode_url(&self, info_hash: &str, file_index: usize) -> String {
         format!(
             "http://{}/t/{}/{}/{}",
@@ -98,7 +98,7 @@ impl StreamServer {
     }
 }
 
-/// Vídeo em MP4 fragmentado, saído do FFmpeg, a partir de `?start=`.
+/// Video as fragmented MP4, produced by FFmpeg, from `?start=`.
 async fn serve_transcoded(
     State(st): State<AppState>,
     Path((token, info_hash, file_index)): Path<(String, String, usize)>,
@@ -118,7 +118,7 @@ async fn serve_transcoded(
     }
     torrent.keep_alive();
     let req = crate::transcode::StreamRequest {
-        // O FFmpeg lê pelo próprio servidor, com Range: só baixa o trecho que usar.
+        // FFmpeg reads through this same server, with Range: only the range it uses is downloaded.
         input_url: format!(
             "http://{}/v/{}/{}/{}/video",
             st.addr, st.token, info_hash, file_index
@@ -139,7 +139,7 @@ async fn serve_transcoded(
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     tracing::info!(start = req.start, tv = req.transcode_video, ta = req.transcode_audio, "FFmpeg começou");
-    // O `child` vai junto com o stream: quando o player fecha a conexão, o FFmpeg morre.
+    // `child` travels with the stream: when the player closes the connection, FFmpeg dies.
     let stream = futures::stream::unfold(
         (tokio_util::io::ReaderStream::with_capacity(stdout, 64 * 1024), child),
         |(mut reader, child)| async move {
@@ -155,13 +155,13 @@ async fn serve_transcoded(
         .unwrap()
 }
 
-/// Lê o cabeçalho `Range: bytes=...` (só o primeiro intervalo).
+/// Reads the `Range: bytes=...` header (first range only).
 pub fn parse_range(value: &str, size: u64) -> Option<Result<(u64, u64), ()>> {
     let spec = value.trim().strip_prefix("bytes=")?;
     let first = spec.split(',').next()?.trim();
     let (a, b) = first.split_once('-')?;
     let r = if a.is_empty() {
-        // Últimos N bytes.
+        // Last N bytes.
         let n: u64 = b.parse().ok()?;
         if n == 0 || size == 0 {
             return Some(Err(()));

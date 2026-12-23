@@ -3,7 +3,7 @@ use leptos::prelude::*;
 
 use crate::state::use_store;
 
-/// Quantos seeds estão conectados e o que isso diz sobre a saúde do torrent.
+/// How many seeds are connected and what that says about the torrent's health.
 #[component]
 pub fn SeedHealth(stats: RwSignal<StreamStats>) -> impl IntoView {
     let store = use_store();
